@@ -30,17 +30,21 @@ def make_programme(client, opening=None):
     return d.json, blocks
 
 
-def submitted_batch(client, t, state, name="Ramnagar 7", activity=None, reached=None, **details):
+def submitted_batch(client, t, state, name="Ramnagar 7", activity=None, reached=None, girls=None, **details):
     """A batch of one sheet, a girl, checked and submitted. activity: her activity score, and
-    reached: the students in the hands-on challenge, both needed when the key takes an activity score."""
+    reached: the students in the hands-on challenge (girls: the girls among them, all of them unless
+    said), all needed when the key takes an activity score. With many schools she is from the first."""
     b = client.post("/api/batches", headers=ADMIN,
                     json={"test_id": t["id"], "state_id": state["id"], "name": name, **{**DETAILS, **details}}).json
     s = upload(client, b["id"], "filled_sheet.jpg")[0]
     s = patch_sheet(client, s, confirm=True, hands_on_score=activity,
                     fields={"Name": "Asha Secretname", "Roll Number": "778899",
                             "Mobile Number": "9876501234", "gender": "Female"}).json
+    if len(b["schools"]) > 1:
+        s = patch_sheet(client, s, school=b["schools"][0]).json
     if reached is not None:
-        assert client.patch(f"/api/batches/{b['id']}", json={"students_reached": reached}, headers=ADMIN).status_code == 200
+        body = {"students_reached": reached, "girls_reached": reached if girls is None else girls}
+        assert client.patch(f"/api/batches/{b['id']}", json=body, headers=ADMIN).status_code == 200
     r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
     assert r.status_code == 200, r.json
     return b, s

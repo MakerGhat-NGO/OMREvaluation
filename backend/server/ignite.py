@@ -52,17 +52,20 @@ def school_from_file(name) -> str:
     return parts[2] if len(parts) == 4 and all(parts) else ""
 
 
-def school_of(sheet, batch) -> str:
-    """The school of one paper: the one typed for this student when there is one; else the batch's
-    school when it has one. With many, the school in the scan's name when it is one of the batch's;
-    else "" (a list of schools is never put on one student)."""
-    if typed := getattr(sheet, "school", None):
-        return typed
+def default_school(sheet, batch) -> str:
+    """The school of a paper when none was typed for the student: the batch's school when it has one.
+    With many, the school in the scan's name when it is one of the batch's; else "" (a list of schools
+    is never put on one student)."""
     names = batch.schools
     if len(names) == 1:
         return names[0]
     found = school_key(school_from_file(sheet.source_name))
     return next((name for name in names if found and school_key(name) == found), "")
+
+
+def school_of(sheet, batch) -> str:
+    """The school of one paper: the one typed for this student when there is one, else the default."""
+    return getattr(sheet, "school", None) or default_school(sheet, batch)
 
 
 def student_school(sheet, batch) -> str:

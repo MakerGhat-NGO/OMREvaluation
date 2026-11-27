@@ -131,6 +131,15 @@ def test_with_an_activity_score_submit_waits_for_the_scores_and_the_students(cli
     s2 = upload(client, b["id"], "filled_sheet.jpg")[0]
     patch_sheet(client, s2, confirm=True, hands_on_score=2)
     assert client.patch(f"/api/batches/{b['id']}", json={"students_reached": 1}, headers=ADMIN).status_code == 400
+
+    # The master sheet's "girls who came": typed with the students, and never more than them.
+    r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
+    assert r.status_code == 400 and "how many of those students were girls" in r.json["error"]
+    r = client.patch(f"/api/batches/{b['id']}", json={"girls_reached": 4}, headers=teacher)
+    assert r.status_code == 400 and "cannot be more than the students who came (3)" in r.json["error"]
+    assert client.patch(f"/api/batches/{b['id']}", json={"girls_reached": 2.5}, headers=teacher).status_code == 400
+    r = client.patch(f"/api/batches/{b['id']}", json={"girls_reached": 2}, headers=teacher)
+    assert r.status_code == 200 and r.json["girls_reached"] == 2
     r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
     assert r.status_code == 200 and r.json["submitted_at"]
 
@@ -366,3 +375,97 @@ def test_download_carries_the_details_and_skips_sheets_left_out(client):
     assert (row["District"], row["Block"], row["School Name"], row["Grade"]) == ("Nashik", "Dindori", "ZP School Ramnagar", "7")
     assert row["Date of assessment"] == "2026-11-02" and row["Hand-on Activity Score"] == "4"
     assert client.get(f"/api/batches/{b['id']}/results.xlsx", headers=ADMIN).status_code == 200
+
+
+# ---- what the master sheet has on every row: gender, school and grade ------------------------------------
+
+def checked_sheet(client, batch, **fields):
+    """A sheet of the batch, settled, with these details typed over what the scan read."""
+    s = upload(client, batch["id"], "filled_sheet.jpg")[0]
+    return patch_sheet(client, s, confirm=True, fields=fields).json
+
+
+def session(client, test, name="Ramnagar 7", **details):
+    state = make_state(client)
+    return client.post("/api/batches", headers=ADMIN,
+                       json={"test_id": test["id"], "state_id": state["id"], "name": name, **{**DETAILS, **details}}).json
+
+
+def submit_error(client, batch):
+    r = client.post(f"/api/batches/{batch['id']}/submit", headers=ADMIN)
+    return r.json.get("error") if r.status_code == 400 else r.status_code
+
+
+def test_submit_waits_for_a_gender_for_every_student(client):
+    b = session(client, make_test(client))
+    s = checked_sheet(client, b, gender="")
+    assert submit_error(client, b) == "1 paper has no gender yet. Mark Male or Female first."
+    second = checked_sheet(client, b, gender="")
+    assert submit_error(client, b) == "2 papers have no gender yet. Mark Male or Female first."
+    patch_sheet(client, s, fields={"gender": "Male"})
+    patch_sheet(client, second, fields={"gender": "female"})
+    assert submit_error(client, b) == 200
+
+
+def test_a_session_with_many_schools_needs_the_school_of_each_student(client):
+    b = session(client, make_test(client), schools=["ZP School Ramnagar", "Hidden High"])
+    s = checked_sheet(client, b)
+    assert s["school"] == ""                                    # a list of schools is never put on one student
+    assert submit_error(client, b) == "1 paper has no school yet. Pick the school of each student first."
+    # Only a school of the batch's own list, and spelt as the batch spells it.
+    r = patch_sheet(client, s, school="Another School")
+    assert r.status_code == 400 and "not on this batch's list" in r.json["error"]
+    r = patch_sheet(client, s, school=" hidden  high ")
+    assert r.status_code == 200 and r.json["school"] == "Hidden High"
+    assert r.json["changes"][-1]["changes"] == [{"what": "School", "from": "", "to": "Hidden High"}]
+    assert submit_error(client, b) == 200
+    # The download follows the student's own school.
+    row = next(csv.DictReader(io.StringIO(client.get(f"/api/batches/{b['id']}/results.csv", headers=ADMIN).data.decode("utf-8-sig"))))
+    assert row["School Name"] == "Hidden High"
+
+
+def test_the_school_of_a_session_with_one_school_follows_the_batch(client):
+    b = session(client, make_test(client))
+    s = checked_sheet(client, b)
+    assert s["school"] == "ZP School Ramnagar"
+    # Saying the session's own school again keeps nothing on the student and records no change.
+    r = patch_sheet(client, s, school="ZP School Ramnagar")
+    assert r.status_code == 200 and r.json["school"] == "ZP School Ramnagar" and "changes" not in r.json
+    client.patch(f"/api/batches/{b['id']}", json={"school": "ZP School Ramnagar No. 2"}, headers=ADMIN)
+    assert client.get(f"/api/batches/{b['id']}/sheets", headers=ADMIN).json[0]["school"] == "ZP School Ramnagar No. 2"
+
+
+def test_the_grade_of_each_student_is_the_sessions_unless_typed(client):
+    b = session(client, make_test(client), grade="")
+    s = checked_sheet(client, b)
+    assert s["grade"] == "" and submit_error(client, b) == "1 paper has no grade yet. Type the grade of the session, or of each student."
+    # A grade is kept as a plain number: 7th, 7.0 and Class 7 are grade 7.
+    r = patch_sheet(client, s, grade="7th")
+    assert r.status_code == 200 and r.json["grade"] == "7"
+    assert submit_error(client, b) == 200
+    client.post(f"/api/batches/{b['id']}/reopen", headers=ADMIN)
+    # With the session's own grade typed, a student of another class keeps their own.
+    client.patch(f"/api/batches/{b['id']}", json={"grade": "Class 8"}, headers=ADMIN)
+    assert client.get(f"/api/batches/{b['id']}", headers=ADMIN).json["grade"] == "8"
+    assert client.get(f"/api/batches/{b['id']}/sheets", headers=ADMIN).json[0]["grade"] == "7"
+    # Saying the session's own grade again puts the student back with the session.
+    r = patch_sheet(client, s, grade="8")
+    assert r.json["grade"] == "8"
+    client.patch(f"/api/batches/{b['id']}", json={"grade": "6"}, headers=ADMIN)
+    assert client.get(f"/api/batches/{b['id']}/sheets", headers=ADMIN).json[0]["grade"] == "6"
+    row = next(csv.DictReader(io.StringIO(client.get(f"/api/batches/{b['id']}/results.csv", headers=ADMIN).data.decode("utf-8-sig"))))
+    assert row["Grade"] == "6"
+
+
+@pytest.mark.parametrize("typed, kept", [("7", "7"), ("7th", "7"), ("7.0", "7"), (" Class 7 ", "7"), ("G7", "7"),
+                                         ("grade 10", "10"), ("7A", "7A"), ("6 to 8", "6 to 8")])
+def test_a_grade_is_kept_as_the_team_writes_it(client, typed, kept):
+    b = session(client, make_test(client), grade=typed)
+    assert b["grade"] == kept
+
+
+def test_the_cluster_is_typed_with_the_session(client):
+    b = session(client, make_test(client), cluster="  North   Cluster ")
+    assert b["cluster"] == "North Cluster"
+    r = client.patch(f"/api/batches/{b['id']}", json={"cluster": ""}, headers=ADMIN)
+    assert r.status_code == 200 and r.json["cluster"] == ""

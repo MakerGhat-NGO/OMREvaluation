@@ -11,7 +11,8 @@ from sqlalchemy.orm import selectinload
 from omr import needs_all, score_answers
 from .api import _BATCH_COUNTS, api, db, engine, now
 from .auth import require_admin, require_user
-from .ignite import clean_text, ignite_on, set_details, sheet_dict
+from .ignite import (clean_grade, clean_text, default_school, ignite_on, school_key, set_details, sheet_dict, student_grade,
+                     student_school)
 from .ignite_feed import key, place_key
 from .models import Batch, IgniteBlock, IgniteDistrict, Sheet, State, Test, iso
 
@@ -261,6 +262,24 @@ def correct_sheet(sheet_id):
         if marks != s.hands_on_score:
             change("Hands-on score", s.hands_on_score, marks)
             s.hands_on_score = marks
+    if "school" in body:
+        # The school of this student, for a session with students from many schools. It must be one of
+        # the batch's own (typed on the batch first), so one school is spelt one way. A school that is
+        # the batch's default for this paper is not kept on the student: it follows the batch.
+        name = clean_text(body["school"], 200)
+        if name:
+            name = next((n for n in b.schools if school_key(n) == school_key(name)), None) \
+                or abort(400, "that school is not on this batch's list. Add it to the batch first")
+        before_school = student_school(s, b)
+        s.school = (name if name != default_school(s, b) else "") or None
+        if student_school(s, b) != before_school:
+            change("School", before_school, student_school(s, b))
+    if "grade" in body:
+        value = clean_grade(body["grade"])
+        before_grade = student_grade(s, b)
+        s.grade = (value if value != (b.grade or "") else "") or None
+        if student_grade(s, b) != before_grade:
+            change("Grade", before_grade, student_grade(s, b))
     if "left_out" in body and bool(body["left_out"]) != bool(s.left_out):
         change("Left out", bool(s.left_out), bool(body["left_out"]))
         s.left_out = bool(body["left_out"])
@@ -290,8 +309,14 @@ def submit_batch(batch_id):
     batch does not say which district, block and school it is from (the fellows type the schools:
     the call on 25 November). With an activity score on the answer
     key, also while a paper has no activity score, and until the number of students in the
-    hands-on challenge is typed, at least as many as the papers (answers 1 and 10)."""
-    b = db().get(Batch, batch_id, options=_BATCH_COUNTS) or abort(404)
+    hands-on challenge is typed, at least as many as the papers (answers 1 and 10). The master
+    sheet has a gender, a school and a grade on every row, so Submit also waits until each student
+    has all three (the session's school and grade count when a student has none of their own), and,
+    with an activity score on the key, until the girls among the students are typed (not more than
+    them)."""
+    # Whole sheets, not only the columns the counts need: the checks below read each one's details.
+    b = db().get(Batch, batch_id, options=(selectinload(Batch.sheets), selectinload(Batch.test), selectinload(Batch.state))) \
+        or abort(404)
     if b.submitted_at:
         return jsonify(b.to_dict())
     sheets = [s for s in b.sheets if not s.left_out]
@@ -303,6 +328,9 @@ def submit_batch(batch_id):
         parts = ([_count(to_check, "sheet still needs a check", "sheets still need a check")] if to_check else []) \
             + ([_count(unread, "sheet could not be read", "sheets could not be read")] if unread else [])
         abort(400, " and ".join(parts) + ". Correct them, type them in or leave them out first.")
+    no_gender = sum(1 for s in sheets if str(s.fields.get("gender") or "").strip().lower() not in GENDERS)
+    if no_gender:
+        abort(400, _count(no_gender, "paper has", "papers have") + " no gender yet. Mark Male or Female first.")
     if b.test.hands_on_max:
         no_score = sum(1 for s in sheets if s.hands_on_score is None)
         if no_score:
@@ -312,12 +340,24 @@ def submit_batch(batch_id):
                                         ("school", b.schools)) if not value]
     if missing:
         abort(400, "add the " + " and the ".join(missing) + " of this batch first")
+    no_school = sum(1 for s in sheets if not student_school(s, b))
+    if no_school:
+        abort(400, _count(no_school, "paper has", "papers have") + " no school yet. Pick the school of each student first.")
+    no_grade = sum(1 for s in sheets if not student_grade(s, b))
+    if no_grade:
+        abort(400, _count(no_grade, "paper has", "papers have")
+              + " no grade yet. Type the grade of the session, or of each student.")
     if b.test.hands_on_max:
         if b.students_reached is None:
             abort(400, "type how many students did the hands-on challenge first")
         if b.students_reached < len(sheets):
             abort(400, f"the students in the hands-on challenge ({b.students_reached}) cannot be fewer than "
                        f"the papers ({len(sheets)})")
+        if b.girls_reached is None:
+            abort(400, "type how many of those students were girls first")
+        if b.girls_reached > b.students_reached:
+            abort(400, f"the girls ({b.girls_reached}) cannot be more than the students in the hands-on "
+                       f"challenge ({b.students_reached})")
     b.submitted_at, b.submitted_by = now(), g.user.email
     db().commit()
     return jsonify(b.to_dict())

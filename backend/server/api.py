@@ -14,7 +14,7 @@ from werkzeug.exceptions import HTTPException
 
 from omr import ANY_ONE, key_letters, load_pages
 from .auth import require_admin, require_user
-from .ignite import ignite_on, school_of, set_details, sheet_dict
+from .ignite import ignite_on, school_of, set_details, sheet_dict, student_grade
 from .models import Batch, Sheet, State, Test, User, real_name
 
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -454,7 +454,7 @@ def _export_rows(b: Batch):
         rows.append([n, state, b.district or "", b.block or "", "", b.assessed_on or "", entered,
                      person(s.created_by), school_of(s, b),
                      (f.get("Name") or "").strip().title(), (f.get("Roll Number") or "").strip(),
-                     (f.get("Mobile Number") or "").strip(), (f.get("gender") or "").strip(), b.grade or "",
+                     (f.get("Mobile Number") or "").strip(), (f.get("gender") or "").strip(), student_grade(s, b),
                      "" if s.hands_on_score is None else s.hands_on_score,
                      "" if s.score is None else s.score]
                     + [a.get(k, "") for k in qlabels]
