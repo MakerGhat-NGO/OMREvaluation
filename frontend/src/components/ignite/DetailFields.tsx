@@ -102,8 +102,7 @@ export default function DetailFields({ value, onChange, places, stateId, disable
       {completed && (
         <Notice tone="warn" className={wide}
           title={`${value.block.trim()} is marked Completed`}>
-          No more papers were expected for this block. Check the block name. If these papers are late ones, carry on:
-          the admin will see this batch flagged.
+          No more papers were expected for this block. Check the block name. If these papers are late ones, carry on.
         </Notice>
       )}
     </div>
