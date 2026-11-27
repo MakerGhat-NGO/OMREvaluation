@@ -113,6 +113,18 @@ def update_batch_details(batch_id):
             if b.test.hands_on_max and reached < papers:
                 abort(400, f"the students in the hands-on challenge cannot be fewer than the papers ({papers})")
             b.students_reached = int(reached)
+    if "girls_reached" in body:
+        # The girls among the students who came: the teacher types it with the students (the master
+        # sheet's "Total Number of Girls who came for the assessment").
+        if body["girls_reached"] in (None, ""):
+            b.girls_reached = None
+        else:
+            girls = _number(body["girls_reached"], "the number of girls")
+            if girls < 0 or girls != int(girls) or girls > 100000:
+                abort(400, "the number of girls must be a whole number")
+            b.girls_reached = int(girls)
+    if b.girls_reached is not None and b.students_reached is not None and b.girls_reached > b.students_reached:
+        abort(400, f"the girls ({b.girls_reached}) cannot be more than the students who came ({b.students_reached})")
     db().commit()
     return jsonify(b.to_dict())
 

@@ -1,0 +1,298 @@
+"""IGNITE: every submitted batch as one table of students, in the order of the team's master sheet.
+
+The admin page "Data" and its exports read these rows. A student's name and answers live in the sheet's
+JSON, so the rows are built here in Python from every submitted batch, then filtered, counted and paged:
+the volume is a few thousand students. The routes are in ignite_submitted_api.py. Nothing here changes
+anything."""
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Dict, List, Optional
+
+from omr import is_right
+
+from .ignite import clean_grade, school_key, skill_scores, student_grade, student_school
+from .ignite_feed import key, most_marks, percent_of, place_key
+
+# The master sheet's columns up to the assessment score, in its words (the tab "Combined").
+MASTER_HEADER = ["Sr No", "State", "District", "Block", "Cluster (if get)", "Date of assessment (if available)",
+                 "Fellow Name", "School Name", "Student Name", "Gender", "Grade", "Hand-on Activity Score",
+                 "Assessment Score"]
+# After the questions: the master's Total Score (the sum of the marks) and Percentage (that, over the
+# most marks, with no activity score in it), then the skills, then what the app adds.
+AFTER_QUESTIONS = ["Total Score", "Percentage"]
+# The six skills of the master, in the order of its columns.
+SKILLS = ["Logical & Computational Thinking", "Programming & Debugging", "Scientific Reasoning & Application",
+          "Mechanical & Spatial Reasoning", "Data & Experimental Reasoning", "Engineering Design & Innovation"]
+EXTRA_HEADER = ["Percentage with activity", "Changed after the scan", "Possible duplicate", "Session", "Scan file"]
+
+# What a person types after the scan, not something the scan read: filling an empty box is not a
+# correction, replacing a value is.
+_TYPED = {"Hands-on score", "School", "Grade"}
+_NOT_VALUES = {"Checked", "Typed in by hand", "First reading put back", "Left out"}
+FLAGS = ("changed", "duplicate", "missing", "hand", "left_out")
+FIELD_OF = {"Name": "student", "gender": "gender", "Hands-on score": "hands_on", "School": "school", "Grade": "grade"}
+
+
+def scan_label(sheet) -> str:
+    """"class7.pdf, page 3", or the photo's name (as the app shows it)."""
+    if sheet.source_name.lower().endswith(".pdf") or sheet.page_no > 1:
+        return f"{sheet.source_name}, page {sheet.page_no}"
+    return sheet.source_name
+
+
+def _corrections(sheet):
+    """What was corrected after the scan, as (the fields in the order first changed, what each was
+    first). A box a person filled in for the first time (an activity score, a school, a grade) is not
+    a correction."""
+    was: Dict[str, object] = {}
+    changed: List[str] = []
+    for entry in sheet.changes:
+        for c in entry.get("changes", []):
+            what = c.get("what") or ""
+            if what in _NOT_VALUES:
+                continue
+            before = c.get("from")
+            if what in _TYPED and before in (None, ""):
+                continue
+            if what not in was:
+                was[what] = before
+                changed.append(what)
+    return changed, was
+
+
+def build_rows(batches, names: Dict[str, str]) -> List[dict]:
+    """One row for each student (each sheet that was read) of the batches, in the order of the master:
+    by day, district, block and batch. A sheet left out is there too, marked, so a filter can show it.
+    Keys that start with an underscore are for filtering and are not sent to the page."""
+    rows: List[dict] = []
+    for b in batches:
+        test = b.test
+        most = most_marks(test)
+        answer_key = test.answer_key
+        labels = sorted(answer_key, key=lambda q: int(q[1:]))
+        skill_map = test.skill_map
+        state = b.state.name if b.state else ""
+        for s in b.sheets:
+            if s.status != "ok":
+                continue   # nothing was read, so there is nothing to show
+            email = s.created_by or b.created_by or ""
+            who = names.get(email) or email.split("@")[0]
+            fields, answers = s.fields, s.answers
+            changed, was = _corrections(s)
+            name = " ".join((fields.get("Name") or "").split()).title()
+            school, grade = student_school(s, b), student_grade(s, b)
+            gender = (fields.get("gender") or "").strip().title()
+            if gender not in ("Male", "Female"):
+                gender = ""
+            percent = s.score / most if most and s.score is not None else None
+            skills = {r["skill"]: r["correct"] / r["total"] for r in skill_scores(answers, answer_key, skill_map)
+                      if r["total"]}
+            rows.append({
+                "sheet_id": s.id, "batch_id": b.id, "session": b.name, "test": test.name,
+                "state": state, "district": b.district or "", "block": b.block or "", "cluster": b.cluster or "",
+                "assessed_on": b.assessed_on.isoformat() if b.assessed_on else None,
+                "fellow": who, "fellow_email": email,
+                "school": school, "student": name, "gender": gender, "grade": grade,
+                "hands_on": s.hands_on_score, "hands_on_max": test.hands_on_max,
+                "score": s.score, "max_score": most, "percent": percent,
+                "combined": percent_of(s, test) if s.score is not None else None,
+                "answers": [(answers.get(q) or "").strip() for q in labels],
+                "marks": [1 if is_right(answers.get(q) or "", answer_key[q]) else 0 for q in labels],
+                "skills": skills,
+                "scan": scan_label(s),
+                "left_out": bool(s.left_out), "by_hand": bool(s.entered_by_hand), "checked": bool(s.confirmed_by),
+                "changed": changed, "was": {FIELD_OF.get(w, w): v for w, v in was.items()},
+                "missing": [what for what, value in (("gender", gender), ("school", school), ("grade", grade)) if not value],
+                "duplicate": 0,
+                "_order": (b.assessed_on.isoformat() if b.assessed_on else "9999", key(b.district), key(b.block),
+                           b.created_at.isoformat() if b.created_at else "", b.id, s.source_name, s.page_no),
+                "_dup": (school_key(name), school_key(school), grade) if name else None,
+            })
+    rows.sort(key=lambda r: r["_order"])
+    mark_duplicates(rows)
+    return rows
+
+
+def mark_duplicates(rows: List[dict]) -> None:
+    """Gives each student who may be on the list twice (the same name, school and grade, in any
+    session) the number of other rows like theirs, as "duplicate". Sheets left out do not count."""
+    seen: Dict[tuple, int] = {}
+    for r in rows:
+        if r["_dup"] and not r["left_out"]:
+            seen[r["_dup"]] = seen.get(r["_dup"], 0) + 1
+    for r in rows:
+        r["duplicate"] = seen[r["_dup"]] - 1 if r["_dup"] and not r["left_out"] and seen[r["_dup"]] > 1 else 0
+
+
+def _day(value: Optional[str]) -> Optional[str]:
+    try:
+        return date.fromisoformat(str(value)[:10]).isoformat() if value else None
+    except ValueError:
+        return None
+
+
+def filter_rows(rows: List[dict], args) -> List[dict]:
+    """The rows that match what is asked for. args is the query string. A sheet that was left out is
+    shown only when flag=left_out is asked for. flag may list several, comma between: a row must have
+    every one."""
+    flags = {f for f in (args.get("flag") or "").split(",") if f in FLAGS}
+    session = (args.get("session") or "").strip()
+    district, block = key(args.get("district")), place_key(args.get("block")) if args.get("block") else ""
+    fellow = (args.get("fellow") or "").strip().lower()
+    grade = clean_grade(args.get("grade")) if args.get("grade") else ""
+    school = school_key(args.get("school")) if args.get("school") else ""
+    since, until = _day(args.get("from")), _day(args.get("to"))
+    q = " ".join((args.get("q") or "").split()).lower()
+    out = []
+    for r in rows:
+        if r["left_out"] != ("left_out" in flags):
+            continue
+        if session and r["batch_id"] != session:
+            continue
+        if district and key(r["district"]) != district:
+            continue
+        if block and place_key(r["block"]) != block:
+            continue
+        if fellow and r["fellow_email"].lower() != fellow:
+            continue
+        if grade and r["grade"] != grade:
+            continue
+        if school and school_key(r["school"]) != school:
+            continue
+        if since and (not r["assessed_on"] or r["assessed_on"] < since):
+            continue
+        if until and (not r["assessed_on"] or r["assessed_on"] > until):
+            continue
+        if q and q not in " ".join((r["student"], r["school"], r["session"])).lower():
+            continue
+        if "changed" in flags and not r["changed"]:
+            continue
+        if "duplicate" in flags and not r["duplicate"]:
+            continue
+        if "missing" in flags and not r["missing"]:
+            continue
+        if "hand" in flags and not r["by_hand"]:
+            continue
+        out.append(r)
+    return out
+
+
+def public(row: dict, number: int) -> dict:
+    """A row for the page: without the keys for filtering, and with its place in the list."""
+    return {"n": number, **{k: v for k, v in row.items() if not k.startswith("_")}}
+
+
+def _mean(values) -> Optional[float]:
+    values = [v for v in values if v is not None]
+    return sum(values) / len(values) if values else None
+
+
+def sessions_of(rows: List[dict], batches) -> List[dict]:
+    """One row for each submitted batch that has a student in rows, with its numbers worked out from
+    those students and the figures the fellow typed for the whole session."""
+    by_batch: Dict[str, List[dict]] = {}
+    for r in rows:
+        by_batch.setdefault(r["batch_id"], []).append(r)
+    out = []
+    for b in batches:
+        mine = by_batch.get(b.id)
+        if not mine:
+            continue
+        first = mine[0]
+        out.append({
+            "id": b.id, "name": b.name, "test": first["test"], "state": first["state"], "district": first["district"],
+            "block": first["block"], "cluster": first["cluster"], "schools": b.schools, "grade": b.grade or "",
+            "assessed_on": first["assessed_on"], "fellow": first["fellow"], "fellow_email": first["fellow_email"],
+            "submitted_at": b.submitted_at.isoformat() if b.submitted_at else None, "submitted_by": b.submitted_by or "",
+            "papers": len(mine), "students_reached": b.students_reached, "girls_reached": b.girls_reached,
+            "girls_on_papers": sum(1 for r in mine if r["gender"] == "Female"),
+            "boys_on_papers": sum(1 for r in mine if r["gender"] == "Male"),
+            "hands_on_count": sum(1 for r in mine if r["hands_on"] is not None),
+            "average_percent": _mean(r["percent"] for r in mine), "average_combined": _mean(r["combined"] for r in mine),
+            "changed": sum(1 for r in mine if r["changed"]), "duplicates": sum(1 for r in mine if r["duplicate"]),
+            "missing": sum(1 for r in mine if r["missing"]), "by_hand": sum(1 for r in mine if r["by_hand"]),
+            "dashboard_left_out": bool(b.dashboard_left_out),
+        })
+    return out
+
+
+def totals_of(rows: List[dict], sessions: List[dict]) -> dict:
+    """The strip of numbers over the page: what the filtered sessions and students add up to. Girls %
+    is the master's own: the girls who came over the students who came (Overview column M), for the
+    sessions where the fellow typed both."""
+    both = [s for s in sessions if s["students_reached"] and s["girls_reached"] is not None]
+    came = sum(s["students_reached"] for s in both)
+    girls = sum(s["girls_reached"] for s in both)
+    return {"sessions": len(sessions), "students": len(rows),
+            "came": sum(s["students_reached"] or 0 for s in sessions),
+            "girls_percent": girls / came if came else None,
+            "girls_on_papers": sum(1 for r in rows if r["gender"] == "Female"),
+            "boys_on_papers": sum(1 for r in rows if r["gender"] == "Male"),
+            "with_activity": sum(1 for r in rows if r["hands_on"] is not None),
+            "average_percent": _mean(r["percent"] for r in rows), "average_combined": _mean(r["combined"] for r in rows),
+            "changed": sum(1 for r in rows if r["changed"]), "duplicates": sum(1 for r in rows if r["duplicate"]),
+            "missing": sum(1 for r in rows if r["missing"])}
+
+
+def _grade_order(grade: str):
+    return (0, int(grade), "") if grade.isdigit() else (1, 0, grade.lower())
+
+
+def options_of(rows: List[dict]) -> dict:
+    """What each filter box can offer: every value in the data, each place and school spelt once (the
+    first spelling), the way the filters compare them."""
+    districts, blocks, schools, fellows, grades = {}, {}, {}, {}, set()
+    days = [r["assessed_on"] for r in rows if r["assessed_on"]]
+    for r in rows:
+        if r["district"]:
+            districts.setdefault(key(r["district"]), r["district"])
+        if r["block"]:
+            blocks.setdefault((key(r["district"]), place_key(r["block"])), {"district": r["district"], "block": r["block"]})
+        if r["school"]:
+            schools.setdefault(school_key(r["school"]), r["school"])
+        if r["fellow_email"]:
+            fellows.setdefault(r["fellow_email"].lower(), {"email": r["fellow_email"], "name": r["fellow"]})
+        if r["grade"]:
+            grades.add(r["grade"])
+    return {"districts": sorted(districts.values(), key=str.lower),
+            "blocks": sorted(blocks.values(), key=lambda b: (b["district"].lower(), b["block"].lower())),
+            "schools": sorted(schools.values(), key=str.lower),
+            "fellows": sorted(fellows.values(), key=lambda f: f["name"].lower()),
+            "grades": sorted(grades, key=_grade_order),
+            "days": {"first": min(days), "last": max(days)} if days else None}
+
+
+# ---- the export: the master's columns, then what the app adds ----------------------------------------
+
+def _plain_text(value) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+def export_table(rows: List[dict]):
+    """The header and the rows, as values, in the master's order. Dates are dates and percentages are
+    fractions (the sheet shows them as percent), so a workbook opens as the master does. The skills of the
+    master come first, in its order; any other skill an answer key names follows."""
+    questions = max((len(r["answers"]) for r in rows), default=0)
+    skills = [s for s in SKILLS if any(s in r["skills"] for r in rows)]
+    skills += sorted({s for r in rows for s in r["skills"]} - set(skills), key=str.lower)
+    header = MASTER_HEADER + [f"q{i}" for i in range(1, questions + 1)] + AFTER_QUESTIONS + skills + EXTRA_HEADER
+    table = []
+    for n, r in enumerate(rows, start=1):
+        answers = r["answers"] + [""] * (questions - len(r["answers"]))
+        changed = ", ".join(r["changed"])
+        table.append([
+            n, r["state"], r["district"], r["block"], r["cluster"],
+            date.fromisoformat(r["assessed_on"]) if r["assessed_on"] else "",
+            r["fellow"], r["school"], r["student"], r["gender"], r["grade"],
+            "" if r["hands_on"] is None else r["hands_on"],
+            "" if r["score"] is None else r["score"],
+            *answers,
+            "" if r["score"] is None else r["score"],
+            "" if r["percent"] is None else r["percent"],
+            *[r["skills"].get(s, "") for s in skills],
+            "" if r["combined"] is None else r["combined"],
+            changed, "yes" if r["duplicate"] else "", _plain_text(r["session"]), r["scan"],
+        ])
+    return header, table, {"percent_columns": ["Percentage", *skills, "Percentage with activity"]}

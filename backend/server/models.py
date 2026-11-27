@@ -82,6 +82,9 @@ class Test(Base):
     # The least hands-on score that lets a student go on to the test (3 of 5, from the call on 25
     # November). NULL means none is set. A paper below it is flagged, never refused.
     hands_on_pass: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # The programme's master sheet has no roll number: an answer key can say the roll number is
+    # not used, and a sheet is then not flagged for an empty one. NULL means it is used.
+    roll_optional: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     batches: Mapped[list["Batch"]] = relationship(back_populates="test")
 
     @property
@@ -102,7 +105,7 @@ class Test(Base):
                 "marks_unmarked": self.marks_unmarked, "answer_key": self.answer_key,
                 "created_by": self.created_by, "created_at": iso(self.created_at),
                 "archived": self.archived, "skill_map": self.skill_map, "hands_on_max": self.hands_on_max,
-                "hands_on_pass": self.hands_on_pass}
+                "hands_on_pass": self.hands_on_pass, "roll_optional": bool(self.roll_optional)}
 
 
 class State(Base):
@@ -146,6 +149,10 @@ class Batch(Base):
     grade: Mapped[Optional[str]] = mapped_column(Unicode(50), nullable=True)
     assessed_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     students_reached: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # The girls among the students who came (the master's "Total Number of Girls who came for the
+    # assessment"), and the cluster the session was in (the master's optional "Cluster (if get)").
+    girls_reached: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    cluster: Mapped[Optional[str]] = mapped_column(Unicode(200), nullable=True)
     submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     submitted_by: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
     # An admin keeps a submitted batch out of the dashboard's numbers.
@@ -170,7 +177,8 @@ class Batch(Base):
              "district": self.district or "", "block": self.block or "", "school": ", ".join(self.schools),
              "schools": self.schools,
              "grade": self.grade or "", "assessed_on": self.assessed_on.isoformat() if self.assessed_on else None,
-             "students_reached": self.students_reached,
+             "students_reached": self.students_reached, "girls_reached": self.girls_reached,
+             "cluster": self.cluster or "",
              "submitted_at": iso(self.submitted_at), "submitted_by": self.submitted_by or "",
              "dashboard_left_out": bool(self.dashboard_left_out)}
         if with_counts:
@@ -217,6 +225,10 @@ class Sheet(Base):
     confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     entered_by_hand: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     left_out: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    # The school and grade of this one student, for a session with students from many schools or
+    # classes. NULL means the session's (see student_school and student_grade in ignite.py).
+    school: Mapped[Optional[str]] = mapped_column(Unicode(200), nullable=True)
+    grade: Mapped[Optional[str]] = mapped_column(Unicode(50), nullable=True)
     # An admin marks the top students of a district for the dashboard.
     top5: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     top1: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
@@ -239,7 +251,9 @@ class Sheet(Base):
         return json.loads(self.changes_json or "[]")
 
     def to_dict(self) -> dict:
+        from .ignite import student_grade, student_school
         d = {"id": self.id, "batch_id": self.batch_id, "source_name": self.source_name, "page_no": self.page_no,
+             "school": student_school(self, self.batch), "grade": student_grade(self, self.batch),
              "status": self.status, "error_reason": self.error_reason, "fields": self.fields,
              "answers": self.answers, "score": self.score, "needs_review": self.needs_review,
              "review_reason": self.review_reason, "has_checked_image": bool(self.checked_path),

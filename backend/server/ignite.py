@@ -53,13 +53,37 @@ def school_from_file(name) -> str:
 
 
 def school_of(sheet, batch) -> str:
-    """The school of one paper: the batch's school when it has one. With many, the school in the
-    scan's name when it is one of the batch's; else "" (a list of schools is never put on one student)."""
+    """The school of one paper: the one typed for this student when there is one; else the batch's
+    school when it has one. With many, the school in the scan's name when it is one of the batch's;
+    else "" (a list of schools is never put on one student)."""
+    if typed := getattr(sheet, "school", None):
+        return typed
     names = batch.schools
     if len(names) == 1:
         return names[0]
     found = school_key(school_from_file(sheet.source_name))
     return next((name for name in names if found and school_key(name) == found), "")
+
+
+def student_school(sheet, batch) -> str:
+    """The school of one student, as the master sheet's "School Name" has it."""
+    return school_of(sheet, batch) if batch is not None else (getattr(sheet, "school", None) or "")
+
+
+def student_grade(sheet, batch) -> str:
+    """The grade of one student: the one typed for them, else the session's."""
+    return getattr(sheet, "grade", None) or (batch.grade if batch is not None else None) or ""
+
+
+_GRADE = re.compile(r"^(?:grade|class|std\.?|standard|g)?\s*(\d{1,2})\s*(?:st|nd|rd|th)?(?:\.0+)?$", re.I)
+
+
+def clean_grade(value) -> str:
+    """A grade as the team's sheet should have it: "7" for "7", "7th", "7.0", "Class 7" and "G7"
+    (the master has them all, and the grade of 493 rows empty). Anything else is kept as typed."""
+    text = clean_text(value, DETAILS["grade"])
+    found = _GRADE.match(text)
+    return found.group(1) if found else text
 
 
 def set_schools(batch, names: List[str]) -> None:
@@ -94,7 +118,7 @@ def set_details(batch, body: dict, only_filled: bool = False) -> None:
     leaves empty is left as it is: sheets added later to a batch do not wipe what was typed before."""
     for key, limit in DETAILS.items():
         if key in body:
-            value = clean_text(body[key], limit)
+            value = clean_grade(body[key]) if key == "grade" else clean_text(body[key], limit)
             if value or not only_filled:
                 setattr(batch, key, value or None)
     # "schools" is the list; "school" alone (from an older screen) is a list of one. With
@@ -109,6 +133,10 @@ def set_details(batch, body: dict, only_filled: bool = False) -> None:
         day = parse_day(body["assessed_on"])
         if day or not only_filled:
             batch.assessed_on = day
+    if "cluster" in body:
+        value = clean_text(body["cluster"], 200)
+        if value or not only_filled:
+            batch.cluster = value or None
 
 
 def skill_scores(answers: Dict[str, str], answer_key: Dict[str, str], skill_map: Dict[str, str]) -> List[dict]:
