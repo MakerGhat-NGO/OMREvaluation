@@ -17,6 +17,9 @@ export const IconChart = (p: IconProps) => <Svg {...p}><path d="M4 20V10" /><pat
 export const IconDashboard = (p: IconProps) => (
   <Svg {...p}><rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" /></Svg>
 );
+export const IconTable = (p: IconProps) => (
+  <Svg {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18" /><path d="M3 15h18" /><path d="M9 4v16" /></Svg>
+);
 export const IconUsers = (p: IconProps) => (
   <Svg {...p}><circle cx="9" cy="8" r="4" /><path d="M2 20c0-3.9 3.1-7 7-7s7 3.1 7 7" /><path d="M17 11a3 3 0 1 0 0-6" /><path d="M22 20c0-2.8-1.6-5.2-4-6.3" /></Svg>
 );

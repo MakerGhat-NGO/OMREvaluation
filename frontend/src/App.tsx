@@ -14,6 +14,7 @@ import BatchesPage from './pages/BatchesPage';
 import EvaluatePage from './pages/EvaluatePage';
 import IgnitePage from './pages/IgnitePage';
 import PendingPage from './pages/PendingPage';
+import SubmittedPage from './pages/SubmittedPage';
 import TestsPage from './pages/TestsPage';
 import UsersPage from './pages/UsersPage';
 
@@ -79,6 +80,7 @@ function App() {
             <Route path="/batches/:id" element={<BatchPage me={me} />} />
             {me.user.role === 'admin' && <Route path="/users" element={<UsersPage me={me} />} />}
             {me.user.role === 'admin' && igniteOn(me) && <Route path="/ignite" element={<IgnitePage me={me} />} />}
+            {me.user.role === 'admin' && igniteOn(me) && <Route path="/data" element={<SubmittedPage />} />}
             <Route path="*" element={<Navigate to="/evaluate" replace />} />
           </Routes>
         </AppShell>

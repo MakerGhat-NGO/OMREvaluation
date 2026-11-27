@@ -215,6 +215,8 @@ def sessions_of(rows: List[dict], batches) -> List[dict]:
             "missing": sum(1 for r in mine if r["missing"]), "by_hand": sum(1 for r in mine if r["by_hand"]),
             "dashboard_left_out": bool(b.dashboard_left_out),
         })
+    # The latest submission first: what an admin wants to know is what is new.
+    out.sort(key=lambda s: s["submitted_at"] or "", reverse=True)
     return out
 
 

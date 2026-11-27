@@ -8,6 +8,7 @@ import BatchesSkeleton from './BatchesSkeleton';
 import BatchSkeleton from './BatchSkeleton';
 import EvaluateSkeleton from './EvaluateSkeleton';
 import IgniteSkeleton from './IgniteSkeleton';
+import SubmittedSkeleton from './SubmittedSkeleton';
 import TestsSkeleton from './TestsSkeleton';
 import UsersSkeleton from './UsersSkeleton';
 
@@ -64,6 +65,20 @@ export default function PageSkeleton({ path }: { path: string }) {
           <p className="hint">The numbers the dashboard shows. Nothing changes on the dashboard until you press Publish.</p>
         </div>
         <IgniteSkeleton />
+      </div>
+    );
+  }
+  if (path === '/data') {
+    return (
+      <div aria-hidden="true" className="page flex flex-col gap-5 !max-w-[1560px]">
+        <div className="flex flex-col gap-2">
+          <p className="page-title">Submitted data</p>
+          <p className="hint">
+            Everything the fellows have submitted, as the master sheet. A box the fellow corrected after the scan is marked, and
+            says what the scan first read. To change something, open the sheet.
+          </p>
+        </div>
+        <SubmittedSkeleton />
       </div>
     );
   }

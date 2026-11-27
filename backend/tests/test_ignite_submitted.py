@@ -174,8 +174,9 @@ def test_the_sessions_and_the_strip_of_numbers(client, data):
     r = client.get(f"{BASE}/sessions", headers=ADMIN)
     assert r.status_code == 200
     sessions, totals, options = r.json["sessions"], r.json["totals"], r.json["options"]
-    assert [(s["name"], s["papers"]) for s in sessions] == [("Ramnagar 7", 2), ("Yeola 6", 1), ("Ramnagar 7 again", 1)]
-    one = sessions[0]
+    # The latest submission first.
+    assert [(s["name"], s["papers"]) for s in sessions] == [("Ramnagar 7 again", 1), ("Yeola 6", 1), ("Ramnagar 7", 2)]
+    one = sessions[2]
     assert (one["girls_on_papers"], one["boys_on_papers"], one["students_reached"], one["girls_reached"]) == (1, 1, 30, 12)
     assert one["changed"] == 2 and one["duplicates"] == 1 and one["missing"] == 0 and one["fellow"] == "Admin"
     assert totals["sessions"] == 3 and totals["students"] == 4 and totals["came"] == 30
