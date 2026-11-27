@@ -311,6 +311,54 @@ def test_admin_sets_skills_and_hands_on_for_an_answer_key(client, teacher):
     assert client.put(f"/api/tests/{t['id']}/ignite", json={"hands_on_pass": 3}, headers=ADMIN).status_code == 400
 
 
+def test_the_dashboard_settings_are_saved_with_the_key_itself(client, teacher):
+    """One Save on the Answer keys screen: the key and its skills, hands-on marks and roll-number
+    setting are stored together, or (when a value is bad) not at all."""
+    skills = {f"q{i}": "Logic" if i <= 25 else "Data" for i in range(1, 51)}
+    settings = {"skill_map": skills, "hands_on_max": 5, "hands_on_pass": 3, "roll_optional": True}
+    # A new key with its settings.
+    r = client.post("/api/tests", headers=ADMIN, json={"name": "Shakti", "question_count": 50, "options": "ABCDE",
+                                                       "answer_key": {"q1": "A"}, **settings})
+    assert r.status_code == 201
+    assert r.json["hands_on_max"] == 5 and r.json["hands_on_pass"] == 3 and r.json["roll_optional"] is True
+    assert r.json["skill_map"]["q1"] == "Logic" and r.json["skill_map"]["q50"] == "Data"
+    t = r.json
+    # Fewer questions: the skills of the questions that are gone go with them, in the same Save.
+    r = client.put(f"/api/tests/{t['id']}", headers=ADMIN,
+                   json={"question_count": 30, "answer_key": {"q1": "A"}, "skill_map": {"q1": "Logic", "q40": "Data"},
+                         "hands_on_max": 10, "hands_on_pass": 4, "roll_optional": False})
+    assert r.status_code == 200 and r.json["question_count"] == 30
+    assert r.json["skill_map"] == {"q1": "Logic"} and r.json["hands_on_max"] == 10 and r.json["hands_on_pass"] == 4
+    assert r.json["roll_optional"] is False
+    # Saving only the key's own fields leaves the settings as they are.
+    r = client.put(f"/api/tests/{t['id']}", headers=ADMIN, json={"name": "Shakti Nov"})
+    assert r.json["name"] == "Shakti Nov" and r.json["hands_on_max"] == 10 and r.json["skill_map"] == {"q1": "Logic"}
+
+    # A bad value stops the whole Save: the key is not changed and a new key is not made.
+    bad = client.put(f"/api/tests/{t['id']}", headers=ADMIN, json={"name": "Never saved", "hands_on_max": 5, "hands_on_pass": 9})
+    assert bad.status_code == 400 and "pass mark" in bad.json["error"]
+    stored = client.get(f"/api/tests/{t['id']}", headers=ADMIN).json
+    assert stored["name"] == "Shakti Nov" and stored["hands_on_max"] == 10 and stored["hands_on_pass"] == 4
+    before = len(client.get("/api/tests", headers=ADMIN).json)
+    assert client.post("/api/tests", headers=ADMIN, json={"name": "Also never saved", "hands_on_max": -1}).status_code == 400
+    assert len(client.get("/api/tests", headers=ADMIN).json) == before
+
+    # Only an admin sets them. A teacher's own save of a key (no settings in it) is as it always was.
+    refused = client.put(f"/api/tests/{t['id']}", headers=teacher, json={"name": "By a teacher", "hands_on_max": 7})
+    assert refused.status_code == 403
+    assert client.get(f"/api/tests/{t['id']}", headers=ADMIN).json["name"] == "Shakti Nov"
+    assert client.post("/api/tests", headers=teacher, json={"name": "Teacher's key", "skill_map": {"q1": "Logic"}}).status_code == 403
+    ok = client.put(f"/api/tests/{t['id']}", headers=teacher, json={"name": "By a teacher"})
+    assert ok.status_code == 200 and ok.json["hands_on_max"] == 10
+
+
+def test_switched_off_a_key_takes_no_dashboard_settings(tmp_path):
+    client = make_app(tmp_path).test_client()
+    r = client.post("/api/tests", headers=ADMIN, json={"name": "Plain", "question_count": 5, "answer_key": {"q1": "A"},
+                                                       "hands_on_max": 5, "skill_map": {"q1": "Logic"}})
+    assert r.status_code == 201 and r.json["hands_on_max"] is None and r.json["skill_map"] == {}
+
+
 # ---- submit ------------------------------------------------------------------------------
 
 def test_a_batch_is_submitted_only_when_every_sheet_is_settled(client, teacher):

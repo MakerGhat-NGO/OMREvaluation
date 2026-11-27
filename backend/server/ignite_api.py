@@ -11,8 +11,8 @@ from sqlalchemy.orm import selectinload
 from omr import needs_all, score_answers
 from .api import _BATCH_COUNTS, api, db, engine, now
 from .auth import require_admin, require_user
-from .ignite import (clean_grade, clean_text, default_school, ignite_on, school_key, set_details, sheet_dict, student_grade,
-                     student_school)
+from .ignite import (apply_test_ignite, clean_grade, clean_text, default_school, ignite_on, number, school_key, set_details,
+                     sheet_dict, student_grade, student_school)
 from .ignite_feed import key, place_key
 from .models import Batch, IgniteBlock, IgniteDistrict, Sheet, State, Test, iso
 
@@ -30,13 +30,6 @@ def ignite_only(fn):
     return wrapper
 
 
-def _number(value, what: str) -> float:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        abort(400, f"{what} must be a number")
-
-
 def _open_for_changes(b: Batch) -> None:
     """A submitted batch is with the admin: only an admin changes it."""
     if b.submitted_at and g.user.role != "admin":
@@ -49,44 +42,11 @@ def _open_for_changes(b: Batch) -> None:
 @require_admin
 @ignite_only
 def set_test_ignite(test_id):
-    """skill_map says which skill each question tests ({"q1": "Scientific Reasoning", ...});
-    hands_on_max is the most a student can score in the hands-on activity, or null when this
-    answer key has no hands-on score; hands_on_pass is the least score that lets a student write
-    the test (3 of 5), or null for none; roll_optional says the sheets of this test have no roll
-    number, so a blank one is not a reason to check a sheet (the team's Shakti sheets have none)."""
+    """The skills and hands-on settings of an answer key on their own (see apply_test_ignite). The
+    Answer keys screen sends them with the key itself; this route stays for anything that only
+    changes them."""
     t = db().get(Test, test_id) or abort(404)
-    body = request.get_json(force=True) or {}
-    if "roll_optional" in body:
-        t.roll_optional = bool(body["roll_optional"])
-    if "skill_map" in body:
-        raw = body["skill_map"] or {}
-        if not isinstance(raw, dict):
-            abort(400, "skill_map must give a skill for each question")
-        clean = {}
-        for i in range(1, t.question_count + 1):
-            if skill := clean_text(raw.get(f"q{i}"), 80):
-                clean[f"q{i}"] = skill
-        t.skill_map_json = json.dumps(clean) if clean else None
-    if "hands_on_max" in body:
-        if body["hands_on_max"] in (None, ""):
-            t.hands_on_max = None
-        else:
-            most = _number(body["hands_on_max"], "the hands-on maximum")
-            if not 0 < most <= 1000:
-                abort(400, "the hands-on maximum must be more than 0")
-            t.hands_on_max = most
-    if "hands_on_pass" in body:
-        if body["hands_on_pass"] in (None, ""):
-            t.hands_on_pass = None
-        else:
-            least = _number(body["hands_on_pass"], "the pass mark")
-            if t.hands_on_max is None:
-                abort(400, "set the hands-on maximum before the pass mark")
-            if not 0 < least <= t.hands_on_max:
-                abort(400, f"the pass mark must be more than 0 and at most {t.hands_on_max:g}")
-            t.hands_on_pass = least
-    if t.hands_on_max is None or (t.hands_on_pass is not None and t.hands_on_pass > t.hands_on_max):
-        t.hands_on_pass = None   # no hands-on score, or a new maximum below the old pass mark
+    apply_test_ignite(t, request.get_json(force=True) or {})
     db().commit()
     return jsonify(t.to_dict())
 
@@ -110,7 +70,7 @@ def update_batch_details(batch_id):
         if body["students_reached"] in (None, ""):
             b.students_reached = None
         else:
-            reached = _number(body["students_reached"], "students reached")
+            reached = number(body["students_reached"], "students reached")
             if reached < 0 or reached != int(reached) or reached > 100000:
                 abort(400, "the number of students must be a whole number")
             papers = sum(1 for s in b.sheets if not s.left_out)
@@ -123,7 +83,7 @@ def update_batch_details(batch_id):
         if body["girls_reached"] in (None, ""):
             b.girls_reached = None
         else:
-            girls = _number(body["girls_reached"], "the number of girls")
+            girls = number(body["girls_reached"], "the number of girls")
             if girls < 0 or girls != int(girls) or girls > 100000:
                 abort(400, "the number of girls must be a whole number")
             b.girls_reached = int(girls)
@@ -256,7 +216,7 @@ def correct_sheet(sheet_id):
                 change("Checked", before["review_reason"], "")
 
     if "hands_on_score" in body:
-        marks = None if body["hands_on_score"] in (None, "") else _number(body["hands_on_score"], "the hands-on score")
+        marks = None if body["hands_on_score"] in (None, "") else number(body["hands_on_score"], "the hands-on score")
         if marks is not None:
             if test.hands_on_max is None:
                 abort(400, "this answer key takes no hands-on score")

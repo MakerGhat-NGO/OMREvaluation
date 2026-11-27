@@ -1,4 +1,4 @@
-import { parseQuestions, skillMapOf } from '../components/ignite/SkillsEditor';
+import { parseQuestions, skillMapOf } from '../components/ignite/keyDashboard';
 import { Batch, Places, Sheet } from './api';
 import {
   addSchool, batchSteps, belowPassText, blockCompleted, dayText, detailsFromFileName, detailsOf, fillText, guessDetails, igniteOn, lackText,

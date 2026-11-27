@@ -16,6 +16,12 @@ const me: Me = {
   sheet: { question_count: 50, field_labels: [] },
 };
 
+// IGNITE: an admin also sets what the dashboard needs from a key, at the end of the key's own editor.
+const admin: Me = {
+  ...me, features: { ignite: true },
+  user: { ...me.user, id: 'u2', email: 'hisham@example.org', name: 'Hisham', role: 'admin' },
+};
+
 const ENDLINE = 'Endline Oct 2026 · Class 7';
 const BASELINE = 'Baseline Jun 2026 · Class 7';
 const LEAVE = 'Leave without saving? Your changes to this answer key will be lost.';
@@ -105,7 +111,7 @@ function Address() {
   return <p data-testid="address">{pathname + search}</p>;
 }
 
-function renderPage(path = '/tests') {
+function renderPage(path = '/tests', who: Me = me) {
   return render(
     <StrictMode>
       <MemoryRouter initialEntries={[path]}>
@@ -113,7 +119,7 @@ function renderPage(path = '/tests') {
           {/* Stands in for the tabs of the app shell. */}
           <Link to="/evaluate">Check</Link>
           <Routes>
-            <Route path="/tests" element={<><TestsPage me={me} /><Address /></>} />
+            <Route path="/tests" element={<><TestsPage me={who} /><Address /></>} />
             <Route path="/evaluate" element={<p>Check sheets page</p>} />
           </Routes>
         </ToastProvider>
@@ -538,4 +544,137 @@ test('when the keys cannot be loaded, says so and can try again', async () => {
   expect(screen.getByRole('heading', { name: 'Answer keys' })).toHaveFocus();
   expect(await screen.findByRole('button', { name: `Edit ${ENDLINE}` })).toBeInTheDocument();
   expect(screen.queryByText(/Could not load/)).not.toBeInTheDocument();
+});
+
+// ---- IGNITE: the dashboard settings are part of the key ----------------------------------------
+
+test('only an admin with IGNITE on finds the dashboard settings', async () => {
+  const first = renderPage();
+  userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
+  expect(screen.queryByRole('region', { name: 'For the dashboard' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/without a skill|No skills set/)).not.toBeInTheDocument();
+  first.unmount();
+
+  renderPage('/tests', { ...admin, features: { ignite: false } });
+  userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
+  expect(screen.queryByRole('region', { name: 'For the dashboard' })).not.toBeInTheDocument();
+});
+
+test('an admin finds the settings at the end of the key, and sees which keys still lack skills', async () => {
+  tests[0] = { ...tests[0], skill_map: { q1: 'Logic', q2: 'Logic', q3: 'Data' } };
+  renderPage('/tests', admin);
+  // Nothing sits under the key cards: the card itself says what is missing.
+  expect(await screen.findByText(/^5 questions · used by 2 batches · made by Asha on 1 Oct · 2 questions without a skill/)).toBeInTheDocument();
+  expect(screen.getByText(/^50 questions · not used yet · made by Ravi on 15 Jun · No skills set for the dashboard/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^For the dashboard/ })).not.toBeInTheDocument();
+
+  userEvent.click(card(ENDLINE));
+  const section = screen.getByRole('region', { name: 'For the dashboard' });
+  // The Save buttons come after it, so it is the last part of the key.
+  expect(section.compareDocumentPosition(screen.getByRole('button', { name: 'Save' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(within(section).getByText('3 of 5 questions have a skill')).toHaveClass('tone-check');
+  expect(within(section).getByText(/Without a skill: 4, 5\./)).toBeInTheDocument();
+  expect(within(section).getByText('Logic (1-2) · Data (3)')).toBeInTheDocument();
+  expect(within(section).getByRole('checkbox', { name: 'These sheets have no roll number' })).not.toBeChecked();
+  expect(within(section).getByRole('checkbox', { name: 'Students also do a hands-on challenge' })).not.toBeChecked();
+  expect(within(section).queryByLabelText(/^Total marks/)).not.toBeInTheDocument();
+});
+
+test('one Save stores the key with its hands-on marks, roll number and skills', async () => {
+  renderPage('/tests', admin);
+  userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
+  const section = screen.getByRole('region', { name: 'For the dashboard' });
+
+  userEvent.click(within(section).getByRole('checkbox', { name: 'Students also do a hands-on challenge' }));
+  // The team's marks to start with: 3 of 5.
+  expect(within(section).getByLabelText(/^Total marks/)).toHaveValue('5');
+  expect(within(section).getByLabelText(/^Passing marks/)).toHaveValue('3');
+  userEvent.clear(within(section).getByLabelText(/^Total marks/));
+  userEvent.type(within(section).getByLabelText(/^Total marks/), '10');
+  userEvent.clear(within(section).getByLabelText(/^Passing marks/));
+  userEvent.type(within(section).getByLabelText(/^Passing marks/), '4');
+  userEvent.click(within(section).getByRole('checkbox', { name: 'These sheets have no roll number' }));
+
+  userEvent.click(within(section).getByRole('button', { name: 'Set the skills' }));
+  userEvent.type(within(section).getByLabelText('Skill'), 'Logic');
+  userEvent.type(within(section).getByLabelText('Questions'), '1-5');
+  expect(within(section).getByText('5 of 5 questions have a skill')).toHaveClass('tone-fine');
+
+  userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await settle();
+  expect(screen.getByText('Answer key saved')).toBeInTheDocument();
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0]).toMatchObject({ method: 'PUT', url: '/api/tests/t1' });
+  expect(writes()[0].body).toMatchObject({
+    name: ENDLINE, question_count: 5,
+    skill_map: { q1: 'Logic', q2: 'Logic', q3: 'Logic', q4: 'Logic', q5: 'Logic' },
+    hands_on_max: 10, hands_on_pass: 4, roll_optional: true,
+  });
+  // The key now has all it needs: its card says nothing is missing.
+  expect(await screen.findByText(/^5 questions · used by 2 batches · made by Asha on 1 Oct$/)).toBeInTheDocument();
+});
+
+test('a new key is made with its settings in the same request', async () => {
+  renderPage('/tests', admin);
+  await screen.findByText(/used by 2 batches/);
+  userEvent.click(screen.getByRole('button', { name: 'New key' }));
+  userEvent.type(screen.getByLabelText('Test name'), 'Shakti');
+  userEvent.type(screen.getByLabelText('Or type all the answers in order'), 'ABCDA'.repeat(10));
+  userEvent.click(screen.getByRole('button', { name: 'Fill' }));
+  userEvent.click(screen.getByRole('checkbox', { name: 'These sheets have no roll number' }));
+  userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await settle();
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0]).toMatchObject({ method: 'POST', url: '/api/tests' });
+  expect(writes()[0].body).toMatchObject({ skill_map: {}, hands_on_max: null, hands_on_pass: null, roll_optional: true });
+});
+
+test('a teacher\'s save sends the key only', async () => {
+  renderPage();
+  userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
+  userEvent.click(screen.getByRole('button', { name: 'Question 1: C' }));
+  userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await settle();
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0].body).not.toHaveProperty('skill_map');
+  expect(writes()[0].body).not.toHaveProperty('hands_on_max');
+  expect(writes()[0].body).not.toHaveProperty('roll_optional');
+});
+
+test('a problem with the settings is said where they are, and nothing is saved', async () => {
+  renderPage('/tests', admin);
+  userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
+  const section = screen.getByRole('region', { name: 'For the dashboard' });
+  userEvent.click(within(section).getByRole('checkbox', { name: 'Students also do a hands-on challenge' }));
+  userEvent.clear(within(section).getByLabelText(/^Passing marks/));
+  userEvent.type(within(section).getByLabelText(/^Passing marks/), '9');
+  userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(within(section).getByRole('alert')).toHaveTextContent('The passing marks must be more than 0 and at most 5, or left empty.');
+  expect(writes()).toHaveLength(0);
+  // It goes by itself once it is fixed.
+  userEvent.clear(within(section).getByLabelText(/^Passing marks/));
+  userEvent.type(within(section).getByLabelText(/^Passing marks/), '3');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+  // A skill on a question the key does not have is shown with the skills open.
+  userEvent.click(within(section).getByRole('button', { name: 'Set the skills' }));
+  userEvent.type(within(section).getByLabelText('Skill'), 'Logic');
+  userEvent.type(within(section).getByLabelText('Questions'), '1-9');
+  userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(within(section).getByRole('alert'))
+    .toHaveTextContent('The questions of "Logic" must be numbers from 1 to 5, like 3, 8-10, 12.');
+  expect(writes()).toHaveLength(0);
+});
+
+test('a change to the settings alone is an unsaved change', async () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  renderPage('/tests', admin);
+  userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
+  userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(confirm).not.toHaveBeenCalled();
+  userEvent.click(card(ENDLINE));
+  userEvent.click(screen.getByRole('checkbox', { name: 'These sheets have no roll number' }));
+  userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(confirm).toHaveBeenCalledWith(LEAVE);
+  expect(screen.getByRole('heading', { name: ENDLINE })).toBeInTheDocument();
 });

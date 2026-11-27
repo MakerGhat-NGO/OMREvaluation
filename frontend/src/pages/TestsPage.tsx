@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { IconPencil, IconPlus, IconRefresh } from '../components/Icons';
 import { problemFromError } from '../components/keys/answerKey';
-import SkillsEditor, { skillsSummary } from '../components/ignite/SkillsEditor';
+import { skillsGap } from '../components/ignite/keyDashboard';
 import KeyEditor, { LEAVE_MESSAGE } from '../components/keys/KeyEditor';
 import { KeyUse, Usage, usageFrom, usageOf, usedByText } from '../components/keys/usage';
 import TestsSkeleton from '../components/skeletons/TestsSkeleton';
@@ -36,14 +36,17 @@ function keyMeta(t: Test, use: KeyUse | undefined, me: Me): string {
   return parts.join(' · ');
 }
 
-function KeyCard({ test, meta, onOpen }: { test: Test; meta: string; onOpen: () => void }) {
+/** `gap` (IGNITE, admins): what the key still lacks for the dashboard, in words, or ''. */
+function KeyCard({ test, meta, gap, onOpen }: { test: Test; meta: string; gap: string; onOpen: () => void }) {
   const metaId = `${cardId(test.id)}-meta`;
   return (
     <button id={cardId(test.id)} type="button" onClick={onOpen} aria-label={`Edit ${test.name}`} aria-describedby={metaId}
       className="flex min-h-[72px] w-full items-center gap-3.5 rounded-2xl border border-line bg-white px-5 py-4 text-left transition-colors hover:border-brand">
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="font-display text-[19px] font-semibold leading-7 text-heading [overflow-wrap:anywhere]">{test.name}</span>
-        <span id={metaId} className="text-[15px] leading-[22px] text-muted [overflow-wrap:anywhere]">{meta}</span>
+        <span id={metaId} className="text-[15px] leading-[22px] text-muted [overflow-wrap:anywhere]">
+          {meta}{gap && ` · ${gap}`}
+        </span>
       </span>
       <span className="inline-flex shrink-0 items-center gap-1.5 text-[15px] font-semibold text-brand">
         <IconPencil size={20} />
@@ -62,9 +65,9 @@ export default function TestsPage({ me }: { me: Me }) {
   const [loadRound, setLoadRound] = useState(0);
   // The key whose editor is open, NEW for a new key, or null.
   const [openId, setOpenId] = useState<string | null>(null);
-  // IGNITE: the key whose skills an admin is setting, or null.
-  const canSetSkills = igniteOn(me) && me.user.role === 'admin';
-  const [skillsId, setSkillsId] = useState<string | null>(null);
+  // IGNITE: an admin also sets what the dashboard needs from a key (skills, hands-on marks, roll number)
+  // at the end of the key's own editor.
+  const forDashboard = igniteOn(me) && me.user.role === 'admin';
   // Whether the open editor has unsaved changes, and whether it is saving or archiving.
   // Refs: they are only read when someone clicks.
   const dirtyRef = useRef(false);
@@ -122,7 +125,6 @@ export default function TestsPage({ me }: { me: Me }) {
     if (openId === id || busyRef.current) return;
     if (dirtyRef.current && !window.confirm(LEAVE_MESSAGE)) return;
     dirtyRef.current = false;
-    setSkillsId(null);
     setOpenId(id);
   }
 
@@ -157,7 +159,7 @@ export default function TestsPage({ me }: { me: Me }) {
   }
 
   const editorFor = (test: Test | null) => (
-    <KeyEditor test={test} maxQuestions={maxQuestions} allowSeveral={igniteOn(me)}
+    <KeyEditor test={test} maxQuestions={maxQuestions} allowSeveral={igniteOn(me)} dashboard={forDashboard}
       usedBy={test ? usageFor(test) : undefined}
       onDirtyChange={setDirty}
       onBusyChange={setBusy}
@@ -201,18 +203,10 @@ export default function TestsPage({ me }: { me: Me }) {
             <li key={t.id}>
               {openId === t.id
                 ? editorFor(t)
-                : <KeyCard test={t} meta={keyMeta(t, usageFor(t), me)} onOpen={() => openEditor(t.id)} />}
-              {canSetSkills && openId !== t.id && (skillsId === t.id ? (
-                <SkillsEditor test={t} onCancel={() => setSkillsId(null)}
-                  onSaved={saved => {
-                    setTests(list => list && list.map(x => (x.id === saved.id ? saved : x)));
-                    setSkillsId(null);
-                  }} />
-              ) : (
-                <button type="button" className="btn btn-quiet btn-small mt-1.5" onClick={() => setSkillsId(t.id)}>
-                  For the dashboard: {skillsSummary(t)}
-                </button>
-              ))}
+                : (
+                  <KeyCard test={t} meta={keyMeta(t, usageFor(t), me)} gap={forDashboard ? skillsGap(t) : ''}
+                    onOpen={() => openEditor(t.id)} />
+                )}
             </li>
           ))}
         </ul>

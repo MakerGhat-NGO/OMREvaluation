@@ -103,6 +103,60 @@ def clean_text(value, limit: int = 200) -> str:
     return " ".join(str(value or "").split())[:limit]
 
 
+def number(value, what: str) -> float:
+    """A typed number, or a 400 that names what was meant."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        abort(400, f"{what} must be a number")
+
+
+# What an answer key says for the dashboard. An admin sends these with the key itself (POST and PUT
+# /api/tests, one Save on the Answer keys screen) or alone (PUT /api/tests/<id>/ignite).
+TEST_IGNITE_FIELDS = ("skill_map", "hands_on_max", "hands_on_pass", "roll_optional")
+
+
+def apply_test_ignite(t, body: dict) -> None:
+    """Puts the dashboard settings found in `body` on the answer key `t`, without saving it.
+    skill_map says which skill each question tests ({"q1": "Scientific Reasoning", ...});
+    hands_on_max is the most a student can score in the hands-on activity, or null when this
+    answer key has no hands-on score; hands_on_pass is the least score that lets a student write
+    the test (3 of 5), or null for none; roll_optional says the sheets of this test have no roll
+    number, so a blank one is not a reason to check a sheet (the team's Shakti sheets have none).
+    A bad value answers 400 before anything is saved."""
+    if "roll_optional" in body:
+        t.roll_optional = bool(body["roll_optional"])
+    if "skill_map" in body:
+        raw = body["skill_map"] or {}
+        if not isinstance(raw, dict):
+            abort(400, "skill_map must give a skill for each question")
+        clean = {}
+        for i in range(1, t.question_count + 1):
+            if skill := clean_text(raw.get(f"q{i}"), 80):
+                clean[f"q{i}"] = skill
+        t.skill_map_json = json.dumps(clean) if clean else None
+    if "hands_on_max" in body:
+        if body["hands_on_max"] in (None, ""):
+            t.hands_on_max = None
+        else:
+            most = number(body["hands_on_max"], "the hands-on maximum")
+            if not 0 < most <= 1000:
+                abort(400, "the hands-on maximum must be more than 0 and at most 1000")
+            t.hands_on_max = most
+    if "hands_on_pass" in body:
+        if body["hands_on_pass"] in (None, ""):
+            t.hands_on_pass = None
+        else:
+            least = number(body["hands_on_pass"], "the pass mark")
+            if t.hands_on_max is None:
+                abort(400, "set the hands-on maximum before the pass mark")
+            if not 0 < least <= t.hands_on_max:
+                abort(400, f"the pass mark must be more than 0 and at most {t.hands_on_max:g}")
+            t.hands_on_pass = least
+    if t.hands_on_max is None or (t.hands_on_pass is not None and t.hands_on_pass > t.hands_on_max):
+        t.hands_on_pass = None   # no hands-on score, or a new maximum below the old pass mark
+
+
 def parse_day(value) -> Optional[date]:
     """"2026-11-10" as a date; nothing typed as no date."""
     if value in (None, ""):

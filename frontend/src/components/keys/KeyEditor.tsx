@@ -6,6 +6,8 @@ import { ReactNode, RefObject, useCallback, useEffect, useId, useMemo, useRef, u
 import { api, Batch, Test } from '../../lib/api';
 import { capitalise, plural } from '../../lib/format';
 import { IconArchive, IconWarning } from '../Icons';
+import KeyDashboardFields from '../ignite/KeyDashboardFields';
+import { dashboardFrom, dashboardPayload, dashboardProblem, KeyDashboard, sameDashboard } from '../ignite/keyDashboard';
 import SelectBox from '../SelectBox';
 import { useToast } from '../Toast';
 import { Notice } from '../ui';
@@ -30,6 +32,9 @@ interface KeyEditorProps {
   usedBy?: KeyUse;
   /** A question can be given more than one right answer (IGNITE). */
   allowSeveral?: boolean;
+  /** IGNITE, for admins: the editor ends with what the dashboard needs from the key (skills, hands-on
+   *  marks, roll number), and Save stores it together with the key. */
+  dashboard?: boolean;
   /** Tells the page whether there are unsaved changes, so it can ask before closing the editor. */
   onDirtyChange: (dirty: boolean) => void;
   /** Tells the page while a save or archive is on its way, so it keeps this editor open until it is done. */
@@ -40,7 +45,8 @@ interface KeyEditorProps {
   onArchived: () => void;
 }
 
-/** Where Save takes the person first: a field, the quick-fill box, or the questions with no answer. */
+/** Where Save takes the person first: a field, the quick-fill box, the questions with no answer, or
+ *  the dashboard settings at the end. */
 type Target = Problem['kind'] | 'fill';
 
 /** A form field: the label above, then the input, then an optional note and an error in words. */
@@ -73,11 +79,15 @@ const scrollBehavior = (): ScrollBehavior =>
   (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
 export default function KeyEditor({
-  test, maxQuestions: max, usedBy, allowSeveral = false, onDirtyChange, onBusyChange, onCancel, onSaved, onArchived,
+  test, maxQuestions: max, usedBy, allowSeveral = false, dashboard = false, onDirtyChange, onBusyChange, onCancel, onSaved,
+  onArchived,
 }: KeyEditorProps) {
   const toast = useToast();
   const [initial] = useState(() => draftFrom(test, max));
   const [draft, setDraft] = useState<KeyDraft>(initial);
+  // IGNITE: the dashboard settings, saved with the key.
+  const [initialDash] = useState(() => dashboardFrom(test));
+  const [dash, setDash] = useState<KeyDashboard>(initialDash);
   // The Questions box as typed. draft.count follows it whenever it holds a usable number.
   const [countText, setCountText] = useState(String(initial.count));
   const [fillText, setFillText] = useState('');
@@ -104,6 +114,7 @@ export default function KeyEditor({
   const fillRef = useRef<HTMLInputElement>(null);
   const missingRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const dashRef = useRef<HTMLElement>(null);
   const mounted = useRef(true);
   // Where to take the person once the screen shows what Save found.
   const pointNext = useRef<Target | null>(null);
@@ -113,15 +124,21 @@ export default function KeyEditor({
   const isNew = test === null;
   const testId = test?.id;
   // Letters typed in the quick-fill box are changes too: Save uses them.
-  const dirty = !sameDraft(draft, initial) || fillText.trim() !== '';
+  const dirty = !sameDraft(draft, initial) || fillText.trim() !== '' || (dashboard && !sameDashboard(dash, initialDash));
   const missing = useMemo(() => missingQuestions(draft), [draft]);
+  // What is wrong with the dashboard settings now, with the number of questions the key has now.
+  const dashNow = dashboard ? dashboardProblem(dash, draft.count) : null;
   // The messages follow the answers: a fixed problem goes away, and the list of missing questions stays true.
   const shown = problems
-    .filter(p => stillOpen(p, draft))
-    .map(p => (p.kind === 'answers' ? { ...p, text: missingText(missing, draft.count) } : p));
+    .filter(p => (p.kind === 'skills' || p.kind === 'handsOn' ? dashNow?.part === p.kind : stillOpen(p, draft)))
+    .map(p => {
+      if (p.kind === 'answers') return { ...p, text: missingText(missing, draft.count) };
+      return (p.kind === 'skills' || p.kind === 'handsOn') && dashNow ? { ...p, text: dashNow.text } : p;
+    });
   const errorFor = (kind: Problem['kind']) => shown.find(p => p.kind === kind)?.text;
   const missingProblem = errorFor('answers');
-  const otherProblems = shown.filter(p => p.kind !== 'answers');
+  // The dashboard settings explain themselves where they are, at the end of the editor.
+  const otherProblems = shown.filter(p => p.kind !== 'answers' && p.kind !== 'skills' && p.kind !== 'handsOn');
   const stillCleared = cleared.filter(n => n <= draft.count && !draft.answers[qLabel(n)]);
   const use = ownUse ?? usedBy;
   const useKnown = usedBy?.all === true;
@@ -207,6 +224,10 @@ export default function KeyEditor({
       // and the keyboard goes to the first question with no answer.
       missingRef.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
       gridRef.current?.querySelector<HTMLButtonElement>(`button[data-q="${missing[0]}"]`)?.focus({ preventScroll: true });
+      return;
+    }
+    if (target === 'skills' || target === 'handsOn') {
+      dashRef.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
       return;
     }
     const inputs: Partial<Record<Target, RefObject<HTMLInputElement>>> = {
@@ -304,6 +325,9 @@ export default function KeyEditor({
       setDraft(next);
     }
     const found = checkDraft(next);
+    // The dashboard settings are checked against the questions the key will have, after the answers.
+    const dashFound = dashboard ? dashboardProblem(dash, next.count) : null;
+    if (dashFound) found.push({ kind: dashFound.part, text: dashFound.text });
     setTriedSave(true);
     setRound(r => r + 1);
     setProblems(found);
@@ -313,7 +337,7 @@ export default function KeyEditor({
     }
     setBusy('save');
     try {
-      const body = payloadOf(next);
+      const body = dashboard ? { ...payloadOf(next), ...dashboardPayload(dash, next.count) } : payloadOf(next);
       const saved = test
         ? await api.put<Test>(`/api/tests/${test.id}`, body)
         : await api.post<Test>('/api/tests', body);
@@ -454,6 +478,12 @@ export default function KeyEditor({
         <AnswerGrid containerRef={gridRef} count={draft.count} options={draft.options} answers={draft.answers}
           showMissing={triedSave} allowSeveral={allowSeveral} onChange={setAnswer} labelledBy={id('answers')} />
       </div>
+
+      {dashboard && (
+        <KeyDashboardFields value={dash} count={draft.count} disabled={busy !== null} sectionRef={dashRef}
+          skillsProblem={errorFor('skills')} handsOnProblem={errorFor('handsOn')}
+          onChange={patch => setDash(d => ({ ...d, ...patch }))} />
+      )}
 
       {otherProblems.length > 0 && (
         <Notice key={round} tone="error">
