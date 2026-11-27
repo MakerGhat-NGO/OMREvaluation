@@ -1,6 +1,8 @@
 // IGNITE: the admin "Data" page. Every submitted batch as a table of students in the order of the team's
 // master sheet, with filters and a strip of numbers. These are the shapes the server sends and the small
 // helpers the page uses; nothing here changes anything on the server.
+import { ApiError } from './api';
+import { capitalise } from './format';
 
 /** One student: a row of the master sheet. */
 export interface SubmittedRow {
@@ -141,3 +143,12 @@ export function wasText(row: Pick<SubmittedRow, 'changed' | 'was'>, field: strin
 /** "gender and school": the boxes a student is missing, in words. */
 export const missingText = (missing: string[]) =>
   (missing.length <= 1 ? missing.join('') : `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}`);
+
+/** What went wrong, in plain words, from the server's message or a lost connection. */
+export function problemText(e: unknown): string {
+  if (!(e instanceof ApiError)) return 'Check your internet connection and try again.';
+  if (e.status === 401) return 'You have been signed out. Reload the page to sign in again.';
+  if (e.status >= 500) return 'The server had a problem. Try again in a minute.';
+  const said = capitalise(e.message || 'that did not work');
+  return /[.!?]$/.test(said) ? said : `${said}.`;
+}

@@ -14,9 +14,6 @@ const Svg = ({ className, size = 24, strokeWidth = 2, children }: IconProps & { 
 export const IconUpload = (p: IconProps) => <Svg {...p}><path d="M12 16V4" /><path d="m6 10 6-6 6 6" /><path d="M4 20h16" /></Svg>;
 export const IconKey = (p: IconProps) => <Svg {...p}><circle cx="8" cy="15" r="4" /><path d="m10.9 12.1 9.1-9.1" /><path d="m17 6 3 3" /></Svg>;
 export const IconChart = (p: IconProps) => <Svg {...p}><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-8" /><path d="M22 20H2" /></Svg>;
-export const IconDashboard = (p: IconProps) => (
-  <Svg {...p}><rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" /></Svg>
-);
 export const IconTable = (p: IconProps) => (
   <Svg {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18" /><path d="M3 15h18" /><path d="M9 4v16" /></Svg>
 );

@@ -1,6 +1,17 @@
+import { ApiError } from './api';
 import {
-  filterCount, filtersFromParams, missingText, NO_FILTERS, percentText, queryOf, wasChanged, wasText,
+  filterCount, filtersFromParams, missingText, NO_FILTERS, percentText, problemText, queryOf, wasChanged, wasText,
 } from './submitted';
+
+describe('problemText', () => {
+  it('says what went wrong in plain words, with a full stop', () => {
+    expect(problemText(new Error('offline'))).toBe('Check your internet connection and try again.');
+    expect(problemText(new ApiError(401, 'no'))).toBe('You have been signed out. Reload the page to sign in again.');
+    expect(problemText(new ApiError(503, 'boom'))).toBe('The server had a problem. Try again in a minute.');
+    expect(problemText(new ApiError(400, 'that did not work'))).toBe('That did not work.');
+    expect(problemText(new ApiError(400, 'Already said.'))).toBe('Already said.');
+  });
+});
 
 describe('the filters and the query', () => {
   it('reads the filters from the address and ignores a switch it does not know', () => {

@@ -8,7 +8,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { User } from '../lib/api';
 import { displayName, initialOf } from '../lib/format';
-import { IconChart, IconChevronDown, IconDashboard, IconKey, IconSignOut, IconTable, IconUpload, IconUsers } from './Icons';
+import { IconChart, IconChevronDown, IconKey, IconSignOut, IconTable, IconUpload, IconUsers } from './Icons';
 import { Avatar, Logo } from './ui';
 
 export const SIGN_OUT_URL = '/.auth/logout?post_logout_redirect_uri=/';
@@ -19,8 +19,6 @@ export const TABS: Tab[] = [
   { to: '/evaluate', label: 'Check', title: 'Check sheets', Icon: IconUpload },
   { to: '/tests', label: 'Keys', title: 'Answer keys', Icon: IconKey },
   { to: '/batches', label: 'Results', title: 'Results', Icon: IconChart },
-  // IGNITE: the numbers the dashboard shows. Only where the server has the feature on.
-  { to: '/ignite', label: 'IGNITE', title: 'IGNITE data', Icon: IconDashboard, adminOnly: true, igniteOnly: true },
   // IGNITE: every submitted batch, student by student, as the team's master sheet.
   { to: '/data', label: 'Data', title: 'Submitted data', Icon: IconTable, adminOnly: true, igniteOnly: true },
   { to: '/users', label: 'Users', title: 'Users', Icon: IconUsers, adminOnly: true },

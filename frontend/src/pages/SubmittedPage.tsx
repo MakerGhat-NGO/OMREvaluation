@@ -15,9 +15,8 @@ import { Chip, EmptyState, LiveCount, Notice } from '../components/ui';
 import { api } from '../lib/api';
 import { fmtScore, friendlyDate, plural } from '../lib/format';
 import { dayText, schoolsText, todayInIndia } from '../lib/ignite';
-import { problemText } from '../lib/igniteData';
 import {
-  filterCount, filtersFromParams, FLAGS, missingText, percentText, queryOf, StudentsPage, SubmittedOverview,
+  filterCount, filtersFromParams, FLAGS, missingText, percentText, problemText, queryOf, StudentsPage, SubmittedOverview,
   SubmittedRow, SubmittedSession, SubmittedTotals, TEXT_KEYS, wasChanged, wasText,
 } from '../lib/submitted';
 
