@@ -77,6 +77,8 @@ function detailRows(sheet: Sheet, test: Test, batch?: Batch, me?: Me): [string, 
   const checker = sheet.created_by || batch?.created_by || '';
   const when = friendlyDate(sheet.created_at);
   const who = checker && me ? whoDid(checker, me.user) : checker.split('@')[0];
+  // With students from many schools, a student's school is the one picked for them: not the list.
+  const schoolText = sheet.school || ((batch?.schools?.length ?? 0) > 1 ? 'Not picked yet' : batch?.school);
   return [
     ['Name', studentName(sheet) || none],
     ['Roll number', rollNumber(sheet) || none],
@@ -88,8 +90,11 @@ function detailRows(sheet: Sheet, test: Test, batch?: Batch, me?: Me): [string, 
       ? [['Activity score', sheet.hands_on_score == null ? none : `${fmtScore(sheet.hands_on_score)} of ${fmtScore(test.hands_on_max)}`] as [string, string]]
       : []),
     ['State', batch?.state_name || none],
-    ...([['District', batch?.district], ['Block', batch?.block], ['School', batch?.school], ['Grade', batch?.grade],
-      ['Date of the test', dayText(batch?.assessed_on)]].filter(row => row[1]) as [string, string][]),
+    // The student's own school and grade when the server sends them (a session can have students from
+    // many schools and grades), else the batch's.
+    ...([['District', batch?.district], ['Block', batch?.block], ['School', schoolText],
+      ['Grade', sheet.grade || batch?.grade], ['Date of the test', dayText(batch?.assessed_on)]]
+      .filter(row => row[1]) as [string, string][]),
     ['Batch', batch?.name || none],
     ['Answer key', test.name],
     ['Scan', sourceLabel(sheet)],
@@ -100,7 +105,7 @@ function detailRows(sheet: Sheet, test: Test, batch?: Batch, me?: Me): [string, 
 
 /** IGNITE: the details that are about the student. They stay in view under the picture; the rest
  *  (where the sheet is filed, who checked it) sits under "More about this sheet". */
-const STUDENT_DETAILS = ['Name', 'Roll number', 'Gender', 'Activity score'];
+const STUDENT_DETAILS = ['Name', 'Roll number', 'Gender', 'School', 'Grade', 'Activity score'];
 
 const detailItem = ([label, value]: [string, string]) => (
   <div key={label} className="min-w-0">

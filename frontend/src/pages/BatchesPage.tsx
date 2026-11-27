@@ -126,6 +126,10 @@ export function batchStep(b: Batch): { text: string; tone: string } | null {
   if (asked && (b.students_reached == null || b.students_reached < b.sheet_count)) {
     return { text: 'Add students in the challenge', tone: 'tone-check' };
   }
+  // ...and the girls among them, not more than the students.
+  if (asked && (b.girls_reached == null || (b.students_reached != null && b.girls_reached > b.students_reached))) {
+    return { text: 'Add the girls among them', tone: 'tone-check' };
+  }
   return { text: 'Ready to submit', tone: 'bg-coral-wash text-brand-dark' };
 }
 

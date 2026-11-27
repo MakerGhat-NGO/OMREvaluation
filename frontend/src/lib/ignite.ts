@@ -1,17 +1,22 @@
 // IGNITE: small helpers shared by the screens that take school details, correct a sheet and submit
 // a batch. All of those screens show only when the server says the feature is on (me.features.ignite).
 import { Batch, Me, Places, Sheet, Test } from './api';
-import { isRight } from './sheets';
+import { gender, isRight } from './sheets';
 
 export const igniteOn = (me: Me | undefined | null) => !!me?.features?.ignite;
 
-/** The school details of a batch, as typed. schools: the schools at this session, each once. */
-export interface BatchDetails { district: string; block: string; schools: string[]; grade: string; assessed_on: string; }
+/** The school details of a batch, as typed. schools: the schools at this session, each once.
+ *  cluster: the master sheet's optional "Cluster (if get)". */
+export interface BatchDetails {
+  district: string; block: string; cluster: string; schools: string[]; grade: string; assessed_on: string;
+}
 
-export const NO_DETAILS: BatchDetails = { district: '', block: '', schools: [], grade: '', assessed_on: '' };
+export const NO_DETAILS: BatchDetails = { district: '', block: '', cluster: '', schools: [], grade: '', assessed_on: '' };
 
-export const detailsOf = (b: Pick<Batch, 'district' | 'block' | 'school' | 'schools' | 'grade' | 'assessed_on'>): BatchDetails => ({
-  district: b.district || '', block: b.block || '', schools: b.schools ?? (b.school ? [b.school] : []),
+export const detailsOf = (
+  b: Pick<Batch, 'district' | 'block' | 'cluster' | 'school' | 'schools' | 'grade' | 'assessed_on'>,
+): BatchDetails => ({
+  district: b.district || '', block: b.block || '', cluster: b.cluster || '', schools: b.schools ?? (b.school ? [b.school] : []),
   grade: b.grade || '', assessed_on: b.assessed_on || '',
 });
 
@@ -130,6 +135,33 @@ export interface BatchSteps {
   /** The students in the hands-on challenge: 'missing' (not typed), 'fewer' (fewer than the papers)
    *  or '' (fine, or not asked for: the answer key takes no activity score). */
   reached: '' | 'missing' | 'fewer';
+  /** Papers with no gender (Male or Female): the master sheet has one on every row. */
+  noGender: number;
+  /** Papers with no school of their own, when the session has students from many schools (with one
+   *  school, every paper follows it; with none, "missing" already asks for it). */
+  noSchool: number;
+  /** Papers with no grade: neither the student's own nor the session's. */
+  noGrade: number;
+  /** Papers that lack at least one of those three. */
+  lacking: number;
+  /** The girls among the students who came: 'missing' (not typed), 'more' (more than the students)
+   *  or '' (fine, or not asked for). Asked for with the students in the hands-on challenge. */
+  girls: '' | 'missing' | 'more';
+}
+
+/** Is this paper's gender Male or Female? The master sheet has one on every row. */
+export const hasGender = (s: Sheet) => ['male', 'female'].includes(gender(s).toLowerCase());
+
+/** What one paper still lacks of what the master sheet has on every row: a gender, a school (only
+ *  asked of a session with students from many schools: with one, the paper follows it) and a grade
+ *  (the student's own, else the session's). */
+export function lacksOf(batch: Pick<Batch, 'school' | 'schools' | 'grade'>, s: Sheet) {
+  const schools = batch.schools ?? (batch.school ? [batch.school] : []);
+  return {
+    gender: !hasGender(s),
+    school: schools.length > 1 && !(s.school || '').trim(),
+    grade: !(s.grade || batch.grade || '').trim(),
+  };
 }
 
 /** handsOnMax: the most an activity score can be on this answer key, or null when it takes none.
@@ -142,6 +174,8 @@ export function batchSteps(batch: Batch, sheets: Sheet[], handsOnMax: number | n
   const asked = handsOnMax != null;
   const reached = batch.students_reached;
   const schools = batch.schools ?? (batch.school ? [batch.school] : []);
+  const girls = batch.girls_reached;
+  const lacks = kept.map(s => lacksOf(batch, s));
   return {
     kept: kept.length,
     check: kept.filter(s => s.status === 'ok' && s.needs_review).length,
@@ -151,7 +185,31 @@ export function batchSteps(batch: Batch, sheets: Sheet[], handsOnMax: number | n
     noActivity: asked ? kept.filter(s => s.hands_on_score == null).length : 0,
     belowPass: asked && handsOnPass != null ? kept.filter(s => s.hands_on_score != null && s.hands_on_score < handsOnPass).length : 0,
     reached: !asked ? '' : reached == null ? 'missing' : reached < kept.length ? 'fewer' : '',
+    noGender: lacks.filter(l => l.gender).length,
+    noSchool: lacks.filter(l => l.school).length,
+    noGrade: lacks.filter(l => l.grade).length,
+    lacking: lacks.filter(l => l.gender || l.school || l.grade).length,
+    girls: !asked ? '' : girls == null ? 'missing' : reached != null && girls > reached ? 'more' : '',
   };
+}
+
+/** "2 papers have no gender" / "1 paper has no school" / "3 papers have no grade". */
+export const noDetailText = (n: number, what: 'gender' | 'school' | 'grade') =>
+  `${n === 1 ? '1 paper has' : `${n} papers have`} no ${what}`;
+
+/** What to do about it: "tap Male or Female", "pick the school or type the grade". */
+export function fillText({ noGender, noSchool, noGrade }: Pick<BatchSteps, 'noGender' | 'noSchool' | 'noGrade'>): string {
+  const parts = [noGender && 'tap Male or Female', noSchool && 'pick the school', noGrade && 'type the grade']
+    .filter(Boolean) as string[];
+  return parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} or ${parts[parts.length - 1]}`;
+}
+
+/** What the papers still lack, as one sentence: "2 papers have no gender and 1 paper has no grade"; ''
+ *  when every paper has a gender, a school and a grade. */
+export function lackText({ noGender, noSchool, noGrade }: Pick<BatchSteps, 'noGender' | 'noSchool' | 'noGrade'>): string {
+  const parts = [noGender && noDetailText(noGender, 'gender'), noSchool && noDetailText(noSchool, 'school'),
+    noGrade && noDetailText(noGrade, 'grade')].filter(Boolean) as string[];
+  return parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
 /** "1 paper has no activity score" / "3 papers have no activity score". */
@@ -187,11 +245,18 @@ export function submitBlocker(batch: Batch, sheets: Sheet[], handsOnMax: number 
   const steps = batchSteps(batch, sheets, handsOnMax);
   if (steps.kept === 0) return 'There are no sheets in this batch yet.';
   if (steps.check || steps.unread) return `${flaggedText(steps)}. Correct them, type them in or leave them out first.`;
+  if (steps.noGender) return `${noDetailText(steps.noGender, 'gender')} yet. Mark Male or Female first.`;
   if (steps.noActivity) return `${noActivityText(steps.noActivity)} yet. Type ${steps.noActivity === 1 ? 'it' : 'them'} first.`;
   if (steps.missing.length) return `Add ${steps.missing.map(m => `the ${m}`).join(' and ')} of this batch first.`;
+  if (steps.noSchool) return `${noDetailText(steps.noSchool, 'school')} yet. Pick the school of each student first.`;
+  if (steps.noGrade) return `${noDetailText(steps.noGrade, 'grade')} yet. Type the grade of the session, or of each student.`;
   if (steps.reached === 'missing') return 'Type how many students did the hands-on challenge first.';
   if (steps.reached === 'fewer') {
     return `The students in the hands-on challenge (${batch.students_reached}) cannot be fewer than the papers (${steps.kept}).`;
+  }
+  if (steps.girls === 'missing') return 'Type how many of those students were girls first.';
+  if (steps.girls === 'more') {
+    return `The girls (${batch.girls_reached}) cannot be more than the students in the hands-on challenge (${batch.students_reached}).`;
   }
   return '';
 }

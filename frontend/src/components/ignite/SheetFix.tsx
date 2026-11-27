@@ -14,6 +14,8 @@ import { Chip } from '../ui';
 export interface FixContext {
   test: Test;
   me?: Me;
+  /** The schools of the session. With more than one, each student has a school of their own to pick. */
+  schools?: string[];
   /** Why this person cannot change the sheet now, as a sentence: the batch was submitted. '' when they can. */
   locked: string;
   /** The sheet as the server saved it. */
@@ -22,7 +24,11 @@ export interface FixContext {
   onEditing?: (editing: boolean) => void;
 }
 
-interface Draft { fields: Record<string, string>; answers: Record<string, string>; handsOn: string; }
+interface Draft {
+  fields: Record<string, string>; answers: Record<string, string>; handsOn: string;
+  /** The student's school and grade as the master sheet has them: their own, else the session's. */
+  school: string; grade: string;
+}
 
 const FIELDS: string[] = [FIELD.name, FIELD.roll, FIELD.mobile, FIELD.gender];
 export const LEAVE_SHEET = 'Leave this sheet without saving your changes?';
@@ -32,7 +38,10 @@ function draftOf(sheet: Sheet, test: Test): Draft {
   FIELDS.forEach(k => { fields[k] = (sheet.fields?.[k] || '').trim(); });
   const answers: Record<string, string> = {};
   for (let n = 1; n <= test.question_count; n++) answers[`q${n}`] = (sheet.answers?.[`q${n}`] || '').trim();
-  return { fields, answers, handsOn: sheet.hands_on_score == null ? '' : String(sheet.hands_on_score) };
+  return {
+    fields, answers, handsOn: sheet.hands_on_score == null ? '' : String(sheet.hands_on_score),
+    school: (sheet.school || '').trim(), grade: (sheet.grade || '').trim(),
+  };
 }
 
 /** Why a save did not work, as a sentence. */
@@ -69,6 +78,7 @@ export function useSheetFix(
   const editing = draft !== null;
   const onEditing = fix?.onEditing;
   const genderId = useId();
+  const schoolId = useId();
 
   useEffect(() => {
     onEditing?.(editing);
@@ -168,6 +178,10 @@ export function useSheetFix(
     });
     if (byHand || Object.keys(fields).length) body.fields = fields;
     if (byHand || Object.keys(answers).length) body.answers = answers;
+    // The student's own school and grade are sent only when changed: a school or grade that is the
+    // session's own is not kept on the student, it follows the session.
+    if (draft.school !== (sheet.school || '').trim()) body.school = draft.school;
+    if (draft.grade.trim() !== (sheet.grade || '').trim()) body.grade = draft.grade.trim();
     const typed = draft.handsOn.trim();
     if (typed !== (sheet.hands_on_score == null ? '' : String(sheet.hands_on_score))) {
       const marks = Number(typed);
@@ -219,6 +233,18 @@ export function useSheetFix(
             <SelectBox id={genderId} value={draft.fields[FIELD.gender]} onChange={v => setField(FIELD.gender, v)}
               options={[{ value: '', label: 'Not marked' }, { value: 'Male', label: 'Male' }, { value: 'Female', label: 'Female' }]} />
           </div>
+          {(fix.schools?.length ?? 0) > 1 && (
+            <div className="field min-w-0">
+              <label htmlFor={schoolId}>School</label>
+              <SelectBox id={schoolId} value={draft.school} onChange={v => setDraft(d => (d ? { ...d, school: v } : d))}
+                options={[{ value: '', label: 'Not picked' }, ...(fix.schools || []).map(name => ({ value: name, label: name }))]} />
+            </div>
+          )}
+          <label className="field min-w-0">
+            <span>Grade <span className="field-note">(the session's, unless this student is in another)</span></span>
+            <input className="input" type="text" maxLength={50} autoComplete="off" value={draft.grade}
+              onChange={e => setDraft(d => (d ? { ...d, grade: e.target.value } : d))} />
+          </label>
           {test.hands_on_max != null && (
             <label className="field min-w-0">
               <span>Activity score <span className="field-note">(hands-on activity, out of {fmtScore(test.hands_on_max)}

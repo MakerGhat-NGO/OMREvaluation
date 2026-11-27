@@ -8,7 +8,10 @@ import classNames from 'classnames';
 import { ReactNode, useEffect, useState } from 'react';
 import { api, ApiError, Batch, Me, Places, Sheet, Test } from '../../lib/api';
 import { capitalise, fmtScore, friendlyDate, whoDid } from '../../lib/format';
-import { BatchDetails, batchSteps, belowPassText, dayText, detailsOf, flaggedText, keptSheets, noActivityText, schoolsText } from '../../lib/ignite';
+import {
+  BatchDetails, batchSteps, belowPassText, dayText, detailsOf, fillText, flaggedText, keptSheets, lackText, noActivityText,
+  schoolsText,
+} from '../../lib/ignite';
 import { IconCheck, IconPencil } from '../Icons';
 import { Notice } from '../ui';
 import DetailFields from './DetailFields';
@@ -79,6 +82,7 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
   const locked = submitted && !admin;
   const [form, setForm] = useState<BatchDetails | null>(null);
   const [reached, setReached] = useState('');
+  const [girls, setGirls] = useState('');
   const [places, setPlaces] = useState<Places | null>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -116,6 +120,7 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
     setError('');
     setForm(detailsOf(batch));
     setReached(batch.students_reached == null ? '' : String(batch.students_reached));
+    setGirls(batch.girls_reached == null ? '' : String(batch.girls_reached));
   };
   const saveForm = async () => {
     if (!form) return;
@@ -127,6 +132,13 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
         return;
       }
       body.students_reached = typed === '' ? null : Number(typed);
+      // The girls among them (the master sheet's "Total Number of Girls who came for the assessment").
+      const typedGirls = girls.trim();
+      if (typedGirls !== '' && !/^\d+$/.test(typedGirls)) {
+        setError('The number of girls must be a whole number.');
+        return;
+      }
+      body.girls_reached = typedGirls === '' ? null : Number(typedGirls);
     }
     if (await run('save', () => api.patch<Batch>(`/api/batches/${batch.id}`, body))) setForm(null);
   };
@@ -141,6 +153,8 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
   } else if (admin) {
     reachedLine = `Students reached: ${batch.students_reached == null ? `${kept.length} (the number of sheets)` : batch.students_reached}`;
   }
+  // The girls among them: asked for with the students in the challenge (an admin may type it on any test).
+  const girlsLine = handsOn || admin ? `Girls among them: ${batch.girls_reached == null ? 'not typed yet' : batch.girls_reached}` : '';
   // The hands-on scores: asked for only when the answer key takes one.
   const handsOnMax = kept.length > 0 ? test.hands_on_max ?? null : null;
   const handsOnPass = handsOnMax != null ? test.hands_on_pass ?? null : null;
@@ -172,6 +186,16 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
             onChange={e => setReached(e.target.value)} />
         </label>
       )}
+      {(admin || handsOn) && (
+        <label className="field min-w-0">
+          <span>
+            Girls among them{' '}
+            <span className="field-note">{handsOn ? '(from the attendance: not more than the students)' : '(leave empty if not known)'}</span>
+          </span>
+          <input className="input" type="text" inputMode="numeric" maxLength={6} autoComplete="off" value={girls}
+            placeholder={handsOn ? 'e.g. 28' : ''} disabled={busy !== ''} onChange={e => setGirls(e.target.value)} />
+        </label>
+      )}
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-primary btn-small" disabled={busy !== ''} onClick={saveForm}>
           {busy === 'save' ? 'Saving…' : 'Save'}
@@ -198,6 +222,7 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
           <div className="flex flex-col gap-1 text-base leading-6">
             <p className="m-0 break-words font-semibold text-heading">{place || 'Not typed.'}</p>
             {reachedLine && <p className="hint">{reachedLine}</p>}
+            {girlsLine && <p className="hint">{girlsLine}</p>}
             {handsOnMax != null && (
               <p className="hint">
                 Activity scores typed for {handsOnTyped} of {kept.length} sheets (out of {fmtScore(handsOnMax)} each).
@@ -225,20 +250,26 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
 
   const steps = batchSteps(batch, sheets, handsOnMax, handsOnPass);
   const flagged = steps.check + steps.unread;
-  // The steps are numbered as they show: the activity step is there only when the key takes a score.
-  const handsOnStep = handsOnMax != null ? 2 : 0;
-  const placeStep = handsOnStep ? 3 : 2;
+  // The steps are numbered as they show: the details step is there only while a paper lacks a
+  // gender, a school or a grade, and the activity step only when the key takes a score.
+  const lack = lackText(steps);
+  const detailsStep = lack ? 2 : 0;
+  const handsOnStep = handsOnMax != null ? (detailsStep ? 3 : 2) : 0;
+  const placeStep = (handsOnStep || detailsStep || 1) + 1;
   const submitStep = placeStep + 1;
-  // What the place step still asks for: the district and block, and the students in the challenge.
+  // What the place step still asks for: the district and block, the students in the challenge and
+  // the girls among them.
   const placeAsks = [...steps.missing.map(m => `the ${m}`),
-    ...(steps.reached === 'missing' ? ['the students in the hands-on challenge'] : [])];
+    ...(steps.reached === 'missing' ? ['the students in the hands-on challenge'] : []),
+    ...(steps.girls === 'missing' ? ['the girls among them'] : [])];
   const placeAsksText = placeAsks.length <= 1 ? placeAsks.join('')
     : `${placeAsks.slice(0, -1).join(', ')} and ${placeAsks[placeAsks.length - 1]}`;
-  const placeTodo = placeAsks.length > 0 || steps.reached !== '';
-  // Submit waits for the sheets, every activity score (only students who passed the challenge
-  // write the test, so each paper has one) and the place, the same rules as the server's.
-  const waitsFor = [flagged > 0 && 1, steps.noActivity > 0 && handsOnStep, placeTodo && placeStep]
-    .filter(Boolean) as number[];
+  const placeTodo = placeAsks.length > 0 || steps.reached !== '' || steps.girls !== '';
+  // Submit waits for the sheets, each student's gender, school and grade, every activity score (only
+  // students who passed the challenge write the test, so each paper has one) and the place, the
+  // same rules as the server's.
+  const waitsFor = [flagged > 0 && 1, detailsStep > 0 && detailsStep, steps.noActivity > 0 && handsOnStep,
+    placeTodo && placeStep].filter(Boolean) as number[];
   const blocked = steps.kept === 0 || waitsFor.length > 0;
   let submitHint = 'Everything is ready. After you submit, only an admin can change this batch.';
   if (steps.kept === 0) submitHint = 'There are no sheets in this batch yet.';
@@ -258,6 +289,19 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
               : steps.kept === 0 ? 'There are no sheets in this batch yet.' : 'Every sheet is settled.'}
           </p>
         </Step>
+
+        {detailsStep > 0 && (
+          <Step n={detailsStep} state="todo" title="Fill in each student's details" pill={`${steps.lacking} left`}>
+            <p className="hint">
+              {capitalise(lack)}. In the list below, {fillText(steps)} under each student. Submit waits for every one.
+            </p>
+            {steps.noGrade > 0 && !batch.grade && (
+              <p className="hint">
+                The whole session has one grade? Type it once in step {placeStep}, under “Where the test was taken”.
+              </p>
+            )}
+          </Step>
+        )}
 
         {handsOnMax != null && (
           <Step n={handsOnStep} state={steps.noActivity ? 'todo' : 'done'} title="Type the activity scores"
@@ -289,10 +333,16 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
                 {placeAsks.length > 0 && 'Needed before you submit.'}
               </p>
               {reachedLine && <p className="hint">{reachedLine}</p>}
+              {girlsLine && <p className="hint">{girlsLine}</p>}
               {steps.reached === 'fewer' && (
                 <p className="hint text-sun-ink">
                   That is fewer than the {steps.kept} papers. Everyone who wrote the test did the challenge first, so
                   correct the number.
+                </p>
+              )}
+              {steps.girls === 'more' && (
+                <p className="hint text-sun-ink">
+                  The girls ({batch.girls_reached}) are more than the students ({batch.students_reached}). Correct the numbers.
                 </p>
               )}
             </>

@@ -46,7 +46,7 @@ beforeEach(() => {
     created_by: 'asha@example.org', created_at: new Date().toISOString(), finished_at: null, status: 'finished',
     sheet_count: 2, read_count: 2, review_count: 1, error_count: 0, average_score: 4, max_score: 5,
     district: 'Nashik', block: 'Niphad', school: 'Janta Highschool', grade: '7', assessed_on: '2026-11-02',
-    students_reached: 40, submitted_at: null, submitted_by: '', hands_on_count: 2, hands_on_max: 5,
+    students_reached: 40, girls_reached: 20, submitted_at: null, submitted_by: '', hands_on_count: 2, hands_on_max: 5,
   };
   sheets = [
     sheet('s1', 'ASHA PATIL', { hands_on_score: 4 }),
@@ -76,6 +76,8 @@ beforeEach(() => {
       confirmed_by: body.confirm ? 'asha@example.org' : before.confirmed_by,
       hands_on_score: 'hands_on_score' in body ? body.hands_on_score : before.hands_on_score,
       left_out: 'left_out' in body ? body.left_out : before.left_out,
+      school: 'school' in body ? body.school : before.school,
+      grade: 'grade' in body ? body.grade : before.grade,
     };
     sheets = sheets.map(s => (s.id === id ? after : s));
     batch = { ...batch, review_count: sheets.filter(s => s.needs_review).length };
@@ -206,6 +208,9 @@ test('the results list says where each batch stands', () => {
   expect(batchStep({ ...batch, review_count: 0, error_count: 0, hands_on_count: 1 })?.text).toBe('1 activity score to type');
   expect(batchStep({ ...batch, review_count: 0, error_count: 0, students_reached: null })?.text)
     .toBe('Add students in the challenge');
+  // The girls among them come after the students, and are not more than they are.
+  expect(batchStep({ ...batch, review_count: 0, error_count: 0, girls_reached: null })?.text).toBe('Add the girls among them');
+  expect(batchStep({ ...batch, review_count: 0, error_count: 0, girls_reached: 41 })?.text).toBe('Add the girls among them');
   expect(batchStep({ ...batch, review_count: 0, error_count: 0, hands_on_max: null, hands_on_count: 0, students_reached: null })
     ?.text).toBe('Ready to submit');
   expect(batchStep({ ...batch, submitted_at: '2026-11-03T05:30:00Z' })?.text).toMatch(/^Submitted /);
@@ -254,6 +259,110 @@ test('the teacher types the students in the hands-on challenge, never fewer than
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeEnabled());
   expect(screen.getByText('Students in the hands-on challenge: 60')).toBeInTheDocument();
+});
+
+test('the teacher types the girls among the students, never more than the students', async () => {
+  batch = { ...batch, girls_reached: null, review_count: 0 };
+  sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4 }), sheet('s2', 'RAVI KALE', { hands_on_score: 2 })];
+  renderPage();
+  await screen.findByRole('heading', { name: 'Step 3: Add the girls among them' });
+  expect(screen.getByText('Girls among them: not typed yet')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeDisabled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  fireEvent.change(screen.getByLabelText(/Girls among them/), { target: { value: 'many' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('The number of girls must be a whole number.')).toBeInTheDocument();
+  expect(api.patch).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText(/Girls among them/), { target: { value: '41' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/batches/b1', expect.objectContaining({ girls_reached: 41 })));
+  // The fake server took it (the real one refuses it): the card says so and Submit stays shut.
+  expect(await screen.findByText(/The girls \(41\) are more than the students \(40\)\./)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeDisabled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByLabelText(/Girls among them/), { target: { value: '18' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeEnabled());
+  expect(screen.getByText('Girls among them: 18')).toBeInTheDocument();
+});
+
+test('the cluster is typed with the place, and is optional', async () => {
+  renderPage();
+  await screen.findByRole('heading', { name: 'What is left to do' });
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByLabelText(/^Cluster/), { target: { value: 'Niphad North' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/batches/b1', expect.objectContaining({ cluster: 'Niphad North' })));
+});
+
+const BLANK = { Name: 'ASHA PATIL', 'Roll Number': '7', 'Mobile Number': '', gender: '' };
+
+test('a paper with no gender is marked under its row, and the step goes when every paper has one', async () => {
+  batch = { ...batch, review_count: 0 };
+  sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4, fields: BLANK }), sheet('s2', 'RAVI KALE', { hands_on_score: 3 })];
+  renderPage();
+  await screen.findByRole('heading', { name: "Step 2: Fill in each student's details" });
+  expect(screen.getByText(/^1 paper has no gender\./)).toBeInTheDocument();
+  expect(screen.getByText('1 left')).toBeInTheDocument();
+  expect(screen.getByText('Finish step 2 first.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeDisabled();
+  // Only the paper without a gender has the buttons.
+  expect(screen.queryByRole('group', { name: 'Gender of Ravi Kale' })).toBeNull();
+  const group = within(screen.getByRole('group', { name: 'Gender of Asha Patil' }));
+  fireEvent.click(group.getByRole('button', { name: 'Female' }));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/sheets/s1', { fields: { gender: 'Female' } }));
+  await waitFor(() => expect(screen.queryByRole('heading', { name: /Fill in each student/ })).toBeNull());
+  expect(screen.queryByRole('group', { name: /Details missing for/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeEnabled();
+});
+
+test('with students from many schools, each student is given a school, and Submit waits for it', async () => {
+  batch = { ...batch, review_count: 0, schools: ['ZPPS One', 'ZPPS Two'], school: 'ZPPS One, ZPPS Two' };
+  sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4 }), sheet('s2', 'RAVI KALE', { hands_on_score: 3, school: 'ZPPS Two' })];
+  renderPage();
+  await screen.findByRole('heading', { name: "Step 2: Fill in each student's details" });
+  expect(screen.getByText(/^1 paper has no school\./)).toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: 'School of Ravi Kale' })).toBeNull();
+  fireEvent.click(screen.getByRole('combobox', { name: 'School of Asha Patil' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'ZPPS Two' }));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/sheets/s1', { school: 'ZPPS Two' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeEnabled());
+});
+
+test('a paper with no grade is given one under its row, or the session gets a grade for all', async () => {
+  batch = { ...batch, review_count: 0, grade: '' };
+  sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4 }), sheet('s2', 'RAVI KALE', { hands_on_score: 3 })];
+  renderPage();
+  await screen.findByRole('heading', { name: "Step 2: Fill in each student's details" });
+  expect(screen.getByText(/^2 papers have no grade\./)).toBeInTheDocument();
+  expect(screen.getByText(/Type it once in step 4/)).toBeInTheDocument();
+  const box = screen.getByLabelText('Grade of Asha Patil');
+  fireEvent.change(box, { target: { value: '6th' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/sheets/s1', { grade: '6th' }));
+  expect(await screen.findByText(/^1 paper has no grade\./)).toBeInTheDocument();
+
+  // The grade of the session covers the paper that has none of its own.
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Grade' }), { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('heading', { name: /Fill in each student/ })).toBeNull());
+  expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeEnabled();
+});
+
+test('a student can have a school and a grade of their own, set in the correction form', async () => {
+  batch = { ...batch, schools: ['ZPPS One', 'ZPPS Two'], school: 'ZPPS One, ZPPS Two' };
+  renderPage();
+  await screen.findByRole('heading', { name: 'Saykheda 7' });
+  fireEvent.click(screen.getByRole('button', { name: 'Correct this sheet' }));
+  fireEvent.click(screen.getByRole('combobox', { name: 'School' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'ZPPS Two' }));
+  fireEvent.change(screen.getByLabelText(/^Grade/), { target: { value: '6' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save and mark as checked' }));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/sheets/s2', { school: 'ZPPS Two', grade: '6', confirm: true }));
 });
 
 test('a block marked Completed is pointed out while the place is typed', async () => {

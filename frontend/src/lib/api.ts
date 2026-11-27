@@ -59,6 +59,8 @@ export interface Test { id: string; name: string; question_count: number; option
   hands_on_max?: number | null;
   /** IGNITE: the least hands-on score that lets a student write the test (3 of 5); null when none is set. */
   hands_on_pass?: number | null;
+  /** IGNITE: this test's sheets have no roll number, so a blank one is not a reason to check a sheet. */
+  roll_optional?: boolean;
 }
 /** A state (Maharashtra, say) that batches are filed under. Teachers add states as they need them. */
 export interface State { id: string; name: string; created_by: string; created_at: string; }
@@ -82,6 +84,10 @@ export interface Batch {
   /** With an activity score on the answer key, the students in the hands-on challenge, typed by the
    *  teacher. Without one, the admin's own figure; null means the number of sheets. */
   students_reached?: number | null;
+  /** The girls among the students who came, typed by the teacher; null until it is typed. */
+  girls_reached?: number | null;
+  /** The cluster the session was in, when there is one. */
+  cluster?: string;
   submitted_at?: string | null; submitted_by?: string;
   left_out_count?: number; hands_on_count?: number;
   /** The most an activity score can be on this batch's answer key; null when it takes none. */
@@ -118,6 +124,9 @@ export interface Sheet {
   changes?: SheetChange[];
   /** Right answers per skill, when the answer key has skills. */
   skills?: SkillScore[];
+  /** The school and grade of this student as the master sheet has them: the one typed for the
+   *  student, else the session's. '' when there is none yet. */
+  school?: string; grade?: string;
 }
 /** The districts, blocks, schools and grades typed on earlier batches, to suggest while typing. */
 export interface Places {

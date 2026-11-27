@@ -8,6 +8,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { IconChevronLeft, IconChevronRight, IconDownload, IconSearch, IconTrash } from '../components/Icons';
 import BatchIgniteCard from '../components/ignite/BatchIgniteCard';
 import HandsOnBox from '../components/ignite/HandsOnBox';
+import StudentFill from '../components/ignite/StudentFill';
 import { FixContext, LEAVE_SHEET } from '../components/ignite/SheetFix';
 import SheetViewer from '../components/SheetViewer';
 import { useSheetLayouts } from '../components/sheet/useSheetLayouts';
@@ -16,7 +17,7 @@ import { useToast } from '../components/Toast';
 import { Chip, EmptyState, LiveCount, Notice } from '../components/ui';
 import { api, ApiError, Batch, Me, Sheet, Test } from '../lib/api';
 import { capitalise, fmtScore, friendlyDate, plural, whoDid } from '../lib/format';
-import { igniteOn, keptSheets } from '../lib/ignite';
+import { igniteOn, keptSheets, lacksOf } from '../lib/ignite';
 import {
   checkSummary, countKinds, Problem, problemsOf, rollNumber, SheetKind, sheetKind, sheetTitle, sourceLabel, studentName,
 } from '../lib/sheets';
@@ -239,18 +240,22 @@ function BatchResults({ id, me }: { id: string; me: Me }) {
   }, [id, batchSaved]);
   const loadedTest = data?.test;
   const sentBy = data?.batch.submitted_at ? data.batch.submitted_by || 'someone' : '';
+  // The schools of the session, for a student's own school in the correction form. Kept as one
+  // string so the context below is not made again each time the batch is loaded.
+  const schoolsKey = (data?.batch.schools ?? []).join('\n');
   const fix = useMemo<FixContext | undefined>(() => {
     if (!ignite || !loadedTest) return undefined;
     return {
       test: loadedTest,
       me,
+      schools: schoolsKey ? schoolsKey.split('\n') : [],
       locked: sentBy && me.user.role !== 'admin' ? 'This batch was submitted. An admin can open it again.' : '',
       onSaved: sheetSaved,
       onEditing: (open: boolean) => {
         editingRef.current = open;
       },
     };
-  }, [ignite, loadedTest, me, sentBy, sheetSaved]);
+  }, [ignite, loadedTest, me, sentBy, sheetSaved, schoolsKey]);
 
   const choose = (sheetId: string) => {
     if (editingRef.current && sheetId !== open?.id && !window.confirm(LEAVE_SHEET)) return;
@@ -453,43 +458,51 @@ function BatchResults({ id, me }: { id: string; me: Me }) {
                     const todo = !canFix ? '' : kind === 'error' ? 'Open it to type it in.'
                       : kind === 'check' ? 'Open it to confirm or correct.' : '';
                     const badge = kind === 'error' ? '!' : s.status === 'error' ? '–' : fmtScore(s.score);
+                    // IGNITE: a paper read fine that still lacks a gender, a school or a grade says so under
+                    // its row, with the box to fill it in. A flagged one is opened and corrected first.
+                    const lacks = canFix && kind === 'fine' ? lacksOf(batch, s) : null;
                     return (
-                      <li key={s.id} className="flex items-stretch gap-2">
-                        <button type="button" onClick={() => choose(s.id)} aria-current={isOpen ? 'true' : undefined}
-                          ref={el => {
-                            if (el) rows.current.set(s.id, el);
-                            else rows.current.delete(s.id);
-                          }}
-                          className={classNames(
-                            'flex w-full min-w-0 items-center gap-3.5 rounded-2xl border-2 bg-white px-[18px] py-3.5 text-left',
-                            isOpen ? 'border-coral' : 'border-line hover:border-brand',
-                          )}>
-                          <span aria-hidden="true"
+                      <li key={s.id} className="flex flex-col gap-2">
+                        <div className="flex items-stretch gap-2">
+                          <button type="button" onClick={() => choose(s.id)} aria-current={isOpen ? 'true' : undefined}
+                            ref={el => {
+                              if (el) rows.current.set(s.id, el);
+                              else rows.current.delete(s.id);
+                            }}
                             className={classNames(
-                              'flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full font-display font-bold',
-                              badge.length > 4 ? 'text-[15px]' : 'text-xl', BADGE[kind],
+                              'flex w-full min-w-0 items-center gap-3.5 rounded-2xl border-2 bg-white px-[18px] py-3.5 text-left',
+                              isOpen ? 'border-coral' : 'border-line hover:border-brand',
                             )}>
-                            {badge}
-                          </span>
-                          <span className="flex min-w-0 flex-1 flex-col">
-                            {/* A long name is cut short, as on the design. A file name (no name was read)
-                                wraps instead: its end has the page number, which the teacher needs to
-                                scan that page again. */}
-                            <span className={classNames('font-display text-[19px] font-semibold leading-7 text-heading',
-                              studentName(s) ? 'truncate' : '[overflow-wrap:anywhere]')}>
-                              {sheetTitle(s)}
+                            <span aria-hidden="true"
+                              className={classNames(
+                                'flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full font-display font-bold',
+                                badge.length > 4 ? 'text-[15px]' : 'text-xl', BADGE[kind],
+                              )}>
+                              {badge}
                             </span>
-                            <span className="break-words text-[15px] leading-[22px] text-muted">
-                              {where && `${where} · `}
-                              <span className={classNames('font-semibold', STATUS_TEXT[kind])}>{status}{todo && !status.endsWith('.') && '.'}</span>
-                              {todo && ` ${todo}`}
+                            <span className="flex min-w-0 flex-1 flex-col">
+                              {/* A long name is cut short, as on the design. A file name (no name was read)
+                                  wraps instead: its end has the page number, which the teacher needs to
+                                  scan that page again. */}
+                              <span className={classNames('font-display text-[19px] font-semibold leading-7 text-heading',
+                                studentName(s) ? 'truncate' : '[overflow-wrap:anywhere]')}>
+                                {sheetTitle(s)}
+                              </span>
+                              <span className="break-words text-[15px] leading-[22px] text-muted">
+                                {where && `${where} · `}
+                                <span className={classNames('font-semibold', STATUS_TEXT[kind])}>{status}{todo && !status.endsWith('.') && '.'}</span>
+                                {todo && ` ${todo}`}
+                              </span>
                             </span>
-                          </span>
-                          {s.status !== 'error' && <span className="sr-only">, score {fmtScore(s.score)}{outOf}</span>}
-                          <IconChevronRight size={22} className="shrink-0 text-brand lg:hidden" />
-                        </button>
-                        {handsOnMax !== null && s.status === 'ok' && !s.left_out && (
-                          <HandsOnBox sheet={s} max={handsOnMax} pass={test.hands_on_pass ?? null} who={sheetTitle(s)} onSaved={sheetSaved} />
+                            {s.status !== 'error' && <span className="sr-only">, score {fmtScore(s.score)}{outOf}</span>}
+                            <IconChevronRight size={22} className="shrink-0 text-brand lg:hidden" />
+                          </button>
+                          {handsOnMax !== null && s.status === 'ok' && !s.left_out && (
+                            <HandsOnBox sheet={s} max={handsOnMax} pass={test.hands_on_pass ?? null} who={sheetTitle(s)} onSaved={sheetSaved} />
+                          )}
+                        </div>
+                        {lacks && (lacks.gender || lacks.school || lacks.grade) && (
+                          <StudentFill sheet={s} schools={batch.schools ?? []} lacks={lacks} who={sheetTitle(s)} onSaved={sheetSaved} />
                         )}
                       </li>
                     );

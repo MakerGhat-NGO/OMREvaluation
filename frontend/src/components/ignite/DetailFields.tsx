@@ -91,6 +91,12 @@ export default function DetailFields({ value, onChange, places, stateId, disable
         <DayPicker label="Date of the test" value={value.assessed_on} max={todayInIndia()} disabled={disabled} alignRight
           onChange={assessed_on => onChange({ assessed_on })} />
       </div>
+      {/* The master sheet's "Cluster (if get)": most sessions have none, so it is optional. */}
+      <label className={`field min-w-0 ${wide || ''}`}>
+        <span>Cluster <span className="field-note">(if there is one)</span></span>
+        <input className="input" type="text" maxLength={200} autoComplete="off" value={value.cluster}
+          disabled={disabled} onChange={e => onChange({ cluster: e.target.value })} />
+      </label>
       <SchoolsField value={value.schools} options={suggest.schools} disabled={disabled} className={wide}
         onChange={schools => onChange({ schools })} />
       {completed && (
