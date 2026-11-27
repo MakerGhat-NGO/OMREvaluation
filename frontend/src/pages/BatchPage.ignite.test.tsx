@@ -64,6 +64,11 @@ beforeEach(() => {
   (api.patch as jest.Mock).mockImplementation(async (url: string, body: Record<string, any>) => {
     if (url === '/api/batches/b1') {
       batch = { ...batch, ...body };
+      // The real server sends the school that counts for each student: the session's, while it has
+      // one school, and none of its own once there are many.
+      if (Array.isArray(body.schools)) {
+        sheets = sheets.map(s => ({ ...s, school: body.schools.length === 1 ? body.schools[0] : '' }));
+      }
       return batch;
     }
     const id = /^\/api\/sheets\/(\w+)$/.exec(url)![1];
@@ -351,6 +356,48 @@ test('a paper with no grade is given one under its row, or the session gets a gr
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.queryByRole('heading', { name: /Fill in each student/ })).toBeNull());
   expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeEnabled();
+});
+
+test('adding a second school to the session asks for the school of each student at once', async () => {
+  batch = { ...batch, review_count: 0, schools: ['ZPPS One'], school: 'ZPPS One' };
+  sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4, school: 'ZPPS One' }),
+    sheet('s2', 'RAVI KALE', { hands_on_score: 3, school: 'ZPPS One' })];
+  renderPage();
+  await screen.findByRole('heading', { name: 'What is left to do' });
+  // One school: every paper follows it, so nothing is asked.
+  expect(screen.queryByRole('heading', { name: /Fill in each student/ })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: /^School of/ })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByRole('combobox', { name: /Schools at this session/ }), { target: { value: 'ZPPS Two' } });
+  fireEvent.click(screen.getByRole('button', { name: /Add/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  // The papers were loaded with the one school: they are asked for again, and now lack a school.
+  await screen.findByRole('heading', { name: "Step 2: Fill in each student's details" });
+  expect(screen.getByText(/^2 papers have no school\./)).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'School of Asha Patil' })).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'School of Ravi Kale' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeDisabled();
+});
+
+test('clearing the grade of the session asks for the grade of each student at once', async () => {
+  batch = { ...batch, review_count: 0 };
+  sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4, grade: '7' }), sheet('s2', 'RAVI KALE', { hands_on_score: 3, grade: '7' })];
+  renderPage();
+  await screen.findByRole('heading', { name: 'What is left to do' });
+  expect(screen.queryByRole('heading', { name: /Fill in each student/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Grade' }), { target: { value: '' } });
+  // The real server then sends no grade for a paper that had only the session's.
+  (api.patch as jest.Mock).mockImplementationOnce(async (_url: string, body: Record<string, any>) => {
+    batch = { ...batch, ...body };
+    sheets = sheets.map(s => ({ ...s, grade: '' }));
+    return batch;
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByRole('heading', { name: "Step 2: Fill in each student's details" });
+  expect(screen.getByText(/^2 papers have no grade\./)).toBeInTheDocument();
+  expect(screen.getByLabelText('Grade of Asha Patil')).toBeInTheDocument();
 });
 
 test('a student can have a school and a grade of their own, set in the correction form', async () => {

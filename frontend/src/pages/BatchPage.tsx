@@ -257,6 +257,29 @@ function BatchResults({ id, me }: { id: string; me: Me }) {
     };
   }, [ignite, loadedTest, me, sentBy, sheetSaved, schoolsKey]);
 
+  // IGNITE: a student's school and grade are the session's unless typed for them, and the server sends
+  // the one that counts. When the session's own change (a second school added, the grade cleared), the
+  // sheets loaded before carry the old ones, so the boxes under the students would not show what is
+  // missing now: ask for the sheets again. Not on the first load, nor on a move to another batch.
+  const sessionKey = data ? [data.batch.id, schoolsKey, data.batch.grade ?? ''].join('\n') : '';
+  const lastSessionKey = useRef('');
+  useEffect(() => {
+    const before = lastSessionKey.current;
+    lastSessionKey.current = sessionKey;
+    if (!before || !sessionKey || before === sessionKey || before.split('\n', 1)[0] !== sessionKey.split('\n', 1)[0]) {
+      return undefined;
+    }
+    let cancelled = false;
+    api.get<Sheet[]>(`/api/batches/${id}/sheets`)
+      .then(fresh => {
+        if (!cancelled) setData(d => (d && d.batch.id === id ? { ...d, sheets: fresh } : d));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionKey, id]);
+
   const choose = (sheetId: string) => {
     if (editingRef.current && sheetId !== open?.id && !window.confirm(LEAVE_SHEET)) return;
     if (wide) goTo(sheetId);
