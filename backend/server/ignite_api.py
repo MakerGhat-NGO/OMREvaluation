@@ -52,9 +52,12 @@ def set_test_ignite(test_id):
     """skill_map says which skill each question tests ({"q1": "Scientific Reasoning", ...});
     hands_on_max is the most a student can score in the hands-on activity, or null when this
     answer key has no hands-on score; hands_on_pass is the least score that lets a student write
-    the test (3 of 5), or null for none."""
+    the test (3 of 5), or null for none; roll_optional says the sheets of this test have no roll
+    number, so a blank one is not a reason to check a sheet (the team's Shakti sheets have none)."""
     t = db().get(Test, test_id) or abort(404)
     body = request.get_json(force=True) or {}
+    if "roll_optional" in body:
+        t.roll_optional = bool(body["roll_optional"])
     if "skill_map" in body:
         raw = body["skill_map"] or {}
         if not isinstance(raw, dict):

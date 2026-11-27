@@ -469,18 +469,19 @@ class Engine:
                 for label, b in spans.items() if label in wanted}
 
     def read(self, page: np.ndarray, name: str = "sheet", questions: Optional[Iterable[str]] = None,
-             several_ok: Iterable[str] = ()) -> SheetResult:
+             several_ok: Iterable[str] = (), roll_optional: bool = False) -> SheetResult:
         """Reads one page. `questions` are the labels of the questions this test has (q1..q25,
         say): a stray mark in a question beyond them is not worth a teacher's look, so it is
         read and recorded but does not flag the sheet. All of the sheet's questions by default.
         `several_ok` are the questions whose key asks for more than one bubble: two marks there
-        are an answer, not something to look at. Never raises for a bad sheet; returns ok=False
-        instead."""
+        are an answer, not something to look at. `roll_optional` is for a test whose sheets have no
+        roll number: a blank roll number is then not a reason to check the sheet. Never raises for
+        a bad sheet; returns ok=False instead."""
         with self._lock:
-            return self._read(page, name, questions, set(several_ok))
+            return self._read(page, name, questions, set(several_ok), roll_optional)
 
     def _read(self, page: np.ndarray, name: str, questions: Optional[Iterable[str]] = None,
-              several_ok: frozenset = frozenset()) -> SheetResult:
+              several_ok: frozenset = frozenset(), roll_optional: bool = False) -> SheetResult:
         ops = self.template.image_instance_ops
         ops.reset_all_save_img()
         try:
@@ -526,7 +527,7 @@ class Engine:
             # Names are written from the first column; a blank first column usually means
             # the scan lost a letter at the edge of the sheet.
             reasons.append("name does not start in the first column")
-        if "Roll Number" in fields and not fields["Roll Number"]:
+        if "Roll Number" in fields and not fields["Roll Number"] and not roll_optional:
             reasons.append("roll number is blank")
         if "Mobile Number" in fields:
             short_mobile = mobile_digits_reason(fields["Mobile Number"])
@@ -542,9 +543,11 @@ class Engine:
         )
 
     def evaluate(self, page: np.ndarray, answer_key: Dict[str, str], name: str = "sheet",
-                 marks_correct: float = 1, marks_incorrect: float = 0, marks_unmarked: float = 0) -> SheetResult:
+                 marks_correct: float = 1, marks_incorrect: float = 0, marks_unmarked: float = 0,
+                 roll_optional: bool = False) -> SheetResult:
         result = self.read(page, name, questions=answer_key.keys(),
-                           several_ok=[q for q, correct in answer_key.items() if needs_all(correct)])
+                           several_ok=[q for q, correct in answer_key.items() if needs_all(correct)],
+                           roll_optional=roll_optional)
         if result.ok:
             result.score = score_answers(result.answers, answer_key, marks_correct, marks_incorrect, marks_unmarked)
         return result

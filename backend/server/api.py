@@ -326,7 +326,7 @@ def upload_sheet(batch_id):
             continue
         r = engine().evaluate(page, test.answer_key, name=f"{b.id}-{page_no}",
                               marks_correct=test.marks_correct, marks_incorrect=test.marks_incorrect,
-                              marks_unmarked=test.marks_unmarked)
+                              marks_unmarked=test.marks_unmarked, roll_optional=bool(test.roll_optional))
         # Reading takes a few seconds, and the first try may have been running all the while: look again.
         if retry and (saved := _saved_sheet(b.id, source_name, page_no)):
             results.append(saved)

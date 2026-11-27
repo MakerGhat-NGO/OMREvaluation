@@ -16,6 +16,7 @@ export function skillsSummary(test: Test): string {
   parts.push(test.hands_on_max == null ? 'no activity score'
     : `activity score out of ${fmtScore(test.hands_on_max)}`
       + (test.hands_on_pass != null ? `, pass mark ${fmtScore(test.hands_on_pass)}` : ''));
+  if (test.roll_optional) parts.push('no roll numbers');
   return parts.join(' · ');
 }
 
@@ -76,10 +77,12 @@ export default function SkillsEditor({ test, onSaved, onCancel }: {
   // A new activity score starts with the team's pass mark, 3 of 5 (the call on 25 November).
   const [handsOnPass, setHandsOnPass] = useState(test.hands_on_pass != null ? String(test.hands_on_pass)
     : test.hands_on_max == null ? '3' : '');
+  // The Shakti sheets have no roll number: a blank one then flags nothing.
+  const [rollOptional, setRollOptional] = useState(!!test.roll_optional);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
 
-  const setRow = (i: number, patch: Partial<Row>) => setRows(list => list.map((r, at) => (at === i ? { ...r, ...patch } : r)));
+  const setRow =(i: number, patch: Partial<Row>) => setRows(list => list.map((r, at) => (at === i ? { ...r, ...patch } : r)));
   const result = skillMapOf(rows, test.question_count);
   const withSkill = 'map' in result ? Object.keys(result.map).length : 0;
   const without: number[] = [];
@@ -108,6 +111,7 @@ export default function SkillsEditor({ test, onSaved, onCancel }: {
       onSaved(await api.put<Test>(`/api/tests/${test.id}/ignite`, {
         skill_map: result.map, hands_on_max: handsOn ? most : null,
         hands_on_pass: handsOn && handsOnPass.trim() !== '' ? least : null,
+        roll_optional: rollOptional,
       }));
     } catch (e) {
       const said = e instanceof ApiError && e.status < 500 && e.status !== 401 ? capitalise(e.message) : '';
@@ -194,6 +198,18 @@ export default function SkillsEditor({ test, onSaved, onCancel }: {
             </label>
           </div>
         )}
+      </div>
+
+      <div className="flex flex-col gap-2 border-t border-line pt-4">
+        <h3 className="m-0 font-sans text-[17px] font-semibold leading-7 text-ink">Roll number</h3>
+        <label className="flex min-h-[44px] items-center gap-3 text-base font-semibold text-ink">
+          <input type="checkbox" className="h-6 w-6 shrink-0 accent-brand" checked={rollOptional} disabled={saving}
+            onChange={e => setRollOptional(e.target.checked)} />
+          The sheets of this test have no roll number
+        </label>
+        <p className="hint">
+          Then a blank roll number does not flag a sheet for a check. It applies to sheets checked from now on.
+        </p>
       </div>
 
       {problem && <Notice tone="error">{problem}</Notice>}

@@ -469,3 +469,35 @@ def test_the_cluster_is_typed_with_the_session(client):
     assert b["cluster"] == "North Cluster"
     r = client.patch(f"/api/batches/{b['id']}", json={"cluster": ""}, headers=ADMIN)
     assert r.status_code == 200 and r.json["cluster"] == ""
+
+
+def test_a_blank_roll_number_is_no_reason_to_check_a_test_without_roll_numbers(client, teacher, monkeypatch):
+    """The Shakti sheets have no roll number, so every scan came back "to check" for that alone. An admin
+    says a test has none: a blank roll number then flags nothing. Other tests read as before."""
+    import omr.engine as engine_module
+
+    real = engine_module.get_concatenated_response
+
+    def without_roll(raw, template):
+        return {**real(raw, template), "Roll Number": ""}
+
+    monkeypatch.setattr(engine_module, "get_concatenated_response", without_roll)
+    t = make_test(client)
+    b = make_batch(client, t["id"])
+    flagged = upload(client, b["id"], "filled_sheet.jpg")[0]
+    assert flagged["needs_review"] is True and flagged["review_reason"] == "roll number is blank"
+    assert t.get("roll_optional") in (None, False)
+
+    # Only an admin says it.
+    assert client.put(f"/api/tests/{t['id']}/ignite", json={"roll_optional": True}, headers=teacher).status_code == 403
+    r = client.put(f"/api/tests/{t['id']}/ignite", json={"roll_optional": True}, headers=ADMIN)
+    assert r.status_code == 200 and r.json["roll_optional"] is True
+    fine = upload(client, b["id"], "filled_sheet.jpg")[0]
+    assert fine["needs_review"] is False and fine["review_reason"] == ""
+
+    # Another test is not changed by it, and the switch can be turned off again.
+    other = upload(client, make_batch(client, make_test(client, name="Another key")["id"], name="Other")["id"], "filled_sheet.jpg")[0]
+    assert other["review_reason"] == "roll number is blank"
+    r = client.put(f"/api/tests/{t['id']}/ignite", json={"roll_optional": False}, headers=ADMIN)
+    assert r.json["roll_optional"] is False
+    assert upload(client, b["id"], "filled_sheet.jpg")[0]["review_reason"] == "roll number is blank"
