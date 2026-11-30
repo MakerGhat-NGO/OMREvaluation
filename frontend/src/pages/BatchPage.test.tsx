@@ -47,8 +47,8 @@ const sheets: Sheet[] = [
   read(1, 'ASHA PATIL', '2301', 20),
   read(2, 'RAHUL DESAI', '2302', 21, { needs_review: true, review_reason: 'name does not start in the first column' }),
   read(3, 'RAVI KUMAR', '2303', 22),
-  read(4, 'DHANSHRI BHASKAR KUTE', '2304', 22),
-  read(5, 'SWAMINI KUTE', '2305', 20),
+  read(4, 'DEVIDAS BHAGWAT KAMBLE', '2304', 22),
+  read(5, 'SUNITA KARVE', '2305', 20),
   read(6, 'ARJUN NAIR', '2306', 21),
   read(7, 'PRIYA SHAH', '2307', 22),
   read(8, 'NEHA JOSHI', '2308', 22),
@@ -239,7 +239,7 @@ test('a sheet with no name shows its file and page in full, in the list and full
   await batchTitle('ZP Mahalpatane Grade 7');
   // The file name wraps, so its end (the page to scan again) is never cut off. A long name is cut short.
   expect(screen.getByText(`${FILE}, page 12`)).not.toHaveClass('truncate');
-  expect(screen.getByText('Dhanshri Bhaskar Kute')).toHaveClass('truncate');
+  expect(screen.getByText('Devidas Bhagwat Kamble')).toHaveClass('truncate');
 
   fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${FILE}, page 12`) }));
   const sheet = await screen.findByRole('dialog');

@@ -9,7 +9,7 @@ from server.ignite import skill_scores
 from .conftest import ADMIN, TEACHER, make_app
 from .test_api import make_batch, make_state, make_test, upload
 
-DETAILS = {"district": "Nashik", "block": "Dindori", "school": "ZP School Ramnagar", "grade": "7",
+DETAILS = {"district": "Nashik", "block": "Dindori", "school": "ZP School Chandanpur", "grade": "7",
            "assessed_on": "2026-11-02"}
 
 
@@ -77,21 +77,21 @@ def test_a_batch_carries_its_school_details(client):
     t = make_test(client)
     state = make_state(client)
     body = {"test_id": t["id"], "state_id": state["id"], "name": "Ramnagar 7", **DETAILS,
-            "school": "  ZP  School Ramnagar "}
+            "school": "  ZP  School Chandanpur "}
     b = client.post("/api/batches", json=body, headers=ADMIN).json
     assert {k: b[k] for k in DETAILS} == DETAILS            # spaces tidied
     # More sheets for the same batch, with the block left empty and a grade typed: nothing is wiped.
     again = client.post("/api/batches", json={**body, "block": "", "grade": "8"}, headers=ADMIN)
     assert again.status_code == 200 and again.json["block"] == "Dindori" and again.json["grade"] == "8"
 
-    r = client.patch(f"/api/batches/{b['id']}", json={"school": "ZP School Ramnagar No. 2", "block": ""}, headers=ADMIN)
-    assert r.status_code == 200 and r.json["school"] == "ZP School Ramnagar No. 2" and r.json["block"] == ""
+    r = client.patch(f"/api/batches/{b['id']}", json={"school": "ZP School Chandanpur No. 2", "block": ""}, headers=ADMIN)
+    assert r.status_code == 200 and r.json["school"] == "ZP School Chandanpur No. 2" and r.json["block"] == ""
     assert client.patch(f"/api/batches/{b['id']}", json={"assessed_on": "2 Nov"}, headers=ADMIN).status_code == 400
     assert client.patch(f"/api/batches/{b['id']}", json={"assessed_on": "2999-01-01"}, headers=ADMIN).status_code == 400
 
     places = client.get("/api/places", headers=ADMIN).json
     assert places["places"] == [{"state_id": state["id"], "district": "Nashik", "block": "",
-                                 "school": "ZP School Ramnagar No. 2", "status": ""}]
+                                 "school": "ZP School Chandanpur No. 2", "status": ""}]
     assert places["grades"] == ["8"]
 
 
@@ -440,7 +440,7 @@ def test_download_carries_the_details_and_skips_sheets_left_out(client):
     rows = list(csv.DictReader(io.StringIO(text)))
     assert len(rows) == 1
     row = rows[0]
-    assert (row["District"], row["Block"], row["School Name"], row["Grade"]) == ("Nashik", "Dindori", "ZP School Ramnagar", "7")
+    assert (row["District"], row["Block"], row["School Name"], row["Grade"]) == ("Nashik", "Dindori", "ZP School Chandanpur", "7")
     assert row["Date of assessment"] == "2026-11-02" and row["Hand-on Activity Score"] == "4"
     assert client.get(f"/api/batches/{b['id']}/results.xlsx", headers=ADMIN).status_code == 200
 
@@ -476,7 +476,7 @@ def test_submit_waits_for_a_gender_for_every_student(client):
 
 
 def test_a_session_with_many_schools_needs_the_school_of_each_student(client):
-    b = session(client, make_test(client), schools=["ZP School Ramnagar", "Hidden High"])
+    b = session(client, make_test(client), schools=["ZP School Chandanpur", "Hidden High"])
     s = checked_sheet(client, b)
     assert s["school"] == ""                                    # a list of schools is never put on one student
     assert submit_error(client, b) == "1 paper has no school yet. Pick the school of each student first."
@@ -495,12 +495,12 @@ def test_a_session_with_many_schools_needs_the_school_of_each_student(client):
 def test_the_school_of_a_session_with_one_school_follows_the_batch(client):
     b = session(client, make_test(client))
     s = checked_sheet(client, b)
-    assert s["school"] == "ZP School Ramnagar"
+    assert s["school"] == "ZP School Chandanpur"
     # Saying the session's own school again keeps nothing on the student and records no change.
-    r = patch_sheet(client, s, school="ZP School Ramnagar")
-    assert r.status_code == 200 and r.json["school"] == "ZP School Ramnagar" and "changes" not in r.json
-    client.patch(f"/api/batches/{b['id']}", json={"school": "ZP School Ramnagar No. 2"}, headers=ADMIN)
-    assert client.get(f"/api/batches/{b['id']}/sheets", headers=ADMIN).json[0]["school"] == "ZP School Ramnagar No. 2"
+    r = patch_sheet(client, s, school="ZP School Chandanpur")
+    assert r.status_code == 200 and r.json["school"] == "ZP School Chandanpur" and "changes" not in r.json
+    client.patch(f"/api/batches/{b['id']}", json={"school": "ZP School Chandanpur No. 2"}, headers=ADMIN)
+    assert client.get(f"/api/batches/{b['id']}/sheets", headers=ADMIN).json[0]["school"] == "ZP School Chandanpur No. 2"
 
 
 def test_the_grade_of_each_student_is_the_sessions_unless_typed(client):

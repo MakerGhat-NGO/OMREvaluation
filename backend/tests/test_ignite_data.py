@@ -500,10 +500,10 @@ def test_a_batch_has_many_schools_and_each_school_counts_once_in_its_block(clien
     make_programme(client, OPENING)                       # Dindori: 12 schools before the app
     t = make_test(client)
     state = make_state(client)
-    first, _ = submitted_batch(client, t, state, schools=["ZP School Ramnagar", "Hidden High", "hidden  high"])
-    assert first["schools"] == ["ZP School Ramnagar", "Hidden High"] and first["school"] == "ZP School Ramnagar, Hidden High"
+    first, _ = submitted_batch(client, t, state, schools=["ZP School Chandanpur", "Hidden High", "hidden  high"])
+    assert first["schools"] == ["ZP School Chandanpur", "Hidden High"] and first["school"] == "ZP School Chandanpur, Hidden High"
     # A second session at Ramnagar (spelt another way) and at a new school: Ramnagar is not counted again.
-    second, _ = submitted_batch(client, t, state, name="Central place 2", schools=["Z.P. School Ramnagar", "New Hope School"])
+    second, _ = submitted_batch(client, t, state, name="Central place 2", schools=["Z.P. School Chandanpur", "New Hope School"])
     block = block_named(overview(client), "Dindori")
     assert block["added"]["schools_reached"] == 3 and block["shown"]["schools_reached"] == 15
     assert [x["schools"] for x in block["batches"]] == [first["schools"], second["schools"]]
@@ -521,7 +521,7 @@ def test_a_batch_has_many_schools_and_each_school_counts_once_in_its_block(clien
     # Teachers are offered every school of the block: from the batches and from the team's list.
     places = client.get("/api/places", headers=ADMIN).json["places"]
     schools = {p["school"] for p in places if p["block"] == "Dindori"}
-    assert {"ZP School Ramnagar", "Hidden High", "Z.P. School Ramnagar", "New Hope School", "new hope school"} <= schools
+    assert {"ZP School Chandanpur", "Hidden High", "Z.P. School Chandanpur", "New Hope School", "new hope school"} <= schools
 
     # No school reaches the dashboard.
     client.post("/api/ignite/publish", headers=ADMIN)
@@ -559,9 +559,9 @@ def test_one_paper_gets_one_school_never_a_list():
     paper = SimpleNamespace(source_name="Asha_G7_Hidden High_Dindori.pdf")
     assert school_from_file(paper.source_name) == "Hidden High"
     assert school_from_file("scan 0012.pdf") == ""
-    one = Batch(school="ZP School Ramnagar")                       # a batch from before the list
-    assert school_of(paper, one) == "ZP School Ramnagar"
-    many = Batch(schools_json=json.dumps(["ZP School Ramnagar", "hidden high"]), school="ZP School Ramnagar, hidden high")
+    one = Batch(school="ZP School Chandanpur")                       # a batch from before the list
+    assert school_of(paper, one) == "ZP School Chandanpur"
+    many = Batch(schools_json=json.dumps(["ZP School Chandanpur", "hidden high"]), school="ZP School Chandanpur, hidden high")
     assert school_of(paper, many) == "hidden high"
     assert school_of(SimpleNamespace(source_name="all papers.pdf"), many) == ""
     assert school_of(SimpleNamespace(source_name="Asha_G7_Other School_Dindori.pdf"), many) == ""

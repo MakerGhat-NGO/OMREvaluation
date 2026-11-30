@@ -54,7 +54,7 @@ export const initialOf = (u: Pick<User, 'name' | 'email'>) => displayName(u).cha
 /** "you" for the signed-in person, otherwise the part of their email before @, with a capital letter. */
 export const whoDid = (email: string, me: Pick<User, 'email'>) => (email === me.email ? 'you' : capitalise(email.split('@')[0]));
 
-/** "SWAMINI  KUTE" -> "Swamini Kute". Names are read from capital-letter bubbles. */
+/** "SUNITA  KARVE" -> "Sunita Karve". Names are read from capital-letter bubbles. */
 export function titleCase(s: string): string {
   return s
     .toLowerCase()

@@ -42,7 +42,7 @@ test('people', () => {
 });
 
 test('names in normal capitals', () => {
-  expect(titleCase('SWAMINI  KUTE')).toBe('Swamini Kute');
+  expect(titleCase('SUNITA  KARVE')).toBe('Sunita Karve');
   expect(titleCase('anne-marie d souza')).toBe('Anne-Marie D Souza');
   expect(titleCase('')).toBe('');
 });
