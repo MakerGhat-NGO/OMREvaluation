@@ -21,8 +21,12 @@ is read: **nothing is written to the database** and no script has to be run at g
 
 ## Adding sheets for a school that is already there
 
-On the Check page the **School** box lists the batches (`school · block (N sheets)`) and **New school**. A
-school typed there joins the batch that already holds it when all of these are true:
+The Check page is one card, in this order: **Select the answer key for this school**, State, District, Block,
+School, Grade, Date of the test. The cluster and the list of schools are not asked for there (both stay on the
+results page). The **School** box lists the batches (`school · block (N sheets)`) of the district and block typed
+above it, and older ones with no place yet, plus **New school**. Picking an older school keeps the district and
+block typed above it. A school typed with New school joins the batch that already holds it when all of these
+are true:
 
 - the same test and the same state,
 - the batch is not submitted,

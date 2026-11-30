@@ -93,6 +93,7 @@ def test_a_batch_carries_its_school_details(client):
     assert places["places"] == [{"state_id": state["id"], "district": "Nashik", "block": "",
                                  "school": "ZP School Chandanpur No. 2", "status": ""}]
     assert places["grades"] == ["8"]
+    assert places["block_names"] == {"devla": "Deola"}
 
 
 def test_only_an_admin_sets_students_reached(client, teacher):

@@ -18,7 +18,7 @@ import { EmptyState, Notice } from '../components/ui';
 import { api, Batch, Me, Places, State, Test } from '../lib/api';
 import { driveOf } from '../lib/drive';
 import { capitalise, plural } from '../lib/format';
-import { BatchDetails, batchLabel, detailsOf, guessDetails, igniteOn } from '../lib/ignite';
+import { atPlace, BatchDetails, batchLabel, detailsOf, fillBlanks, guessDetails, igniteOn } from '../lib/ignite';
 
 const scrollBehavior = (): ScrollBehavior =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -161,11 +161,18 @@ export default function EvaluatePage({ me }: { me: Me }) {
       cancelled = true;
     };
   }, [ignite, runBatchId]);
-  // A batch chosen from the list shows the details it already has, to add to or correct.
+  // A batch chosen from the list shows the details it already has, to add to or correct. The district and
+  // block are above the school, so what was typed there before the first school was chosen stays where the
+  // batch has nothing (an older batch has no place yet). Another batch of the list shows its own, whole.
   const listedBatch = (batches || []).find(b => b.id === batchId) || null;
   const listedBatchId = listedBatch ? listedBatch.id : '';
+  const lastListedId = useRef('');
   useEffect(() => {
-    if (ignite && listedBatch && !getSession().run) updateSession({ details: detailsOf(listedBatch) });
+    const before = lastListedId.current;
+    lastListedId.current = listedBatchId;
+    if (!ignite || !listedBatch || getSession().run) return;
+    const own = detailsOf(listedBatch);
+    updateSession(current => ({ details: before === '' ? fillBlanks(own, current.details) : own }));
     // Only when another batch is chosen: what the teacher types afterwards stays.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ignite, listedBatchId]);
@@ -304,9 +311,16 @@ export default function EvaluatePage({ me }: { me: Me }) {
   const stateList = states || [];
   const batchList = batches || [];
   const chosenBatch = batchList.find(b => b.id === batchId) || null;
+  // IGNITE: the school is below the district and the block, so it lists the schools there (and older ones with
+  // no place yet). The chosen one stays listed even when the place is then corrected.
+  const shownBatches = ignite
+    ? batchList.filter(b => b.id === batchId || atPlace(b, details, places?.block_names))
+    : batchList;
+  const placeTyped = [details.block.trim(), details.district.trim()].filter(Boolean).join(', ');
   // IGNITE: a batch is one school's, so the box is the school and says so.
   let batchHint = ignite ? 'Choose the school these sheets are from, or add it. More sheets can be added at any time.'
     : 'The sheets go into this batch. More can be added to it at any time.';
+  if (ignite && placeTyped && shownBatches.length < batchList.length) batchHint += ` Only schools of ${placeTyped} are listed.`;
   if (!stateId) batchHint = 'Choose a state first.';
   else if (batches === null) batchHint = ignite ? 'Loading schools…' : 'Loading batches…';
   else if (batchId === NEW_BATCH) batchHint = ignite ? 'This school is added when checking starts.' : 'This batch is made when checking starts.';
@@ -342,7 +356,7 @@ export default function EvaluatePage({ me }: { me: Me }) {
         <>
           <div className="card grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="field min-w-0 md:col-span-2">
-              <label htmlFor="test-choice">Which test?</label>
+              <label htmlFor="test-choice">{ignite ? 'Select the answer key for this school' : 'Which test?'}</label>
               <SelectBox id="test-choice" plain={!ignite} value={test.id} disabled={locked} onChange={setTestId}
                 options={tests.map(t => ({ value: t.id, label: `${t.name} (${plural(t.question_count, 'question')})` }))} />
             </div>
@@ -373,6 +387,12 @@ export default function EvaluatePage({ me }: { me: Me }) {
               )}
             </div>
 
+            {/* IGNITE: the place, then the school in it: state, district, block, school. */}
+            {ignite && (
+              <DetailFields part="place" needed value={details} onChange={setDetails} places={places} stateId={stateId}
+                disabled={locked} />
+            )}
+
             <div className="field min-w-0">
               <label htmlFor="batch-choice">{ignite ? 'School' : 'Batch'}</label>
               {adding === 'batch' ? (
@@ -386,11 +406,12 @@ export default function EvaluatePage({ me }: { me: Me }) {
                     disabled={locked || !stateId} onChange={setBatchId}
                     placeholder={!stateId ? 'Choose a state first'
                       : batchList.length === 0 && batches !== null ? (ignite ? 'No schools yet' : 'No batches yet')
-                        : ignite ? 'Choose a school' : 'Choose a batch'}
+                        : shownBatches.length === 0 && batches !== null ? 'No schools here yet'
+                          : ignite ? 'Choose a school' : 'Choose a batch'}
                     options={[
                       ...(batchId === NEW_BATCH ? [{ value: NEW_BATCH, label: `New: ${newBatchName}` }] : []),
                       // A submitted batch is with the admin: no sheets are added to it.
-                      ...batchList.map(b => ({
+                      ...shownBatches.map(b => ({
                         value: b.id,
                         label: `${ignite ? batchLabel(b) : b.name}${b.submitted_at ? ' (submitted)' : b.sheet_count > 0 ? ` (${plural(b.sheet_count, 'sheet')})` : ''}`,
                         disabled: !!b.submitted_at,
@@ -405,16 +426,13 @@ export default function EvaluatePage({ me }: { me: Me }) {
               <p className="hint font-normal">{batchHint}</p>
             </div>
 
-            {/* IGNITE: where and when the test was taken is in this card too, so the whole form is one. The school is
-                the one chosen above, so the list of schools shows only for a batch that has none or has several. More
-                schools are added to a batch on its results page. */}
+            {/* IGNITE: then the grade and the day of the test, in the same card. The school is the one chosen above
+                (a batch is one school's) and the cluster is not asked for here. Both can still be set on the results
+                page. */}
             {ignite && (
               <>
-                <div role="group" aria-label="Where the test was taken" className="flex min-w-0 flex-col gap-4 md:col-span-2">
-                  <p className="hint">The district and the block are needed. They go with every sheet of this school.</p>
-                  <DetailFields value={details} onChange={setDetails} places={places} stateId={stateId} disabled={locked}
-                    showSchools={batchId !== '' && details.schools.length !== 1} />
-                </div>
+                <DetailFields part="rest" value={details} onChange={setDetails} places={places} stateId={stateId}
+                  disabled={locked} showSchools={false} showCluster={false} />
                 {fromNamesText && (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 md:col-span-2">
                     <p className="hint min-w-0">The file names say: {fromNamesText}.</p>

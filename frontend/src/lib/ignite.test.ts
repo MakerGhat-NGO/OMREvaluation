@@ -1,8 +1,8 @@
 import { parseQuestions, skillMapOf } from '../components/ignite/keyDashboard';
 import { Batch, Places, Sheet } from './api';
 import {
-  addSchool, batchLabel, batchSteps, batchTitle, belowPassText, blockCompleted, dayText, detailsFromFileName, detailsOf, fillText,
-  guessDetails, igniteOn, lackText, lacksOf, NO_DETAILS, schoolKey, schoolsForNew, schoolsOf, schoolsText, scoreOf, submitBlocker,
+  addSchool, atPlace, batchLabel, batchSteps, batchTitle, belowPassText, blockCompleted, dayText, detailsFromFileName, detailsOf, fillText,
+  fillBlanks, guessDetails, igniteOn, lackText, lacksOf, NO_DETAILS, placeKey, schoolKey, schoolsForNew, schoolsOf, schoolsText, scoreOf, submitBlocker,
   suggestionsFor, todayInIndia,
 } from './ignite';
 
@@ -240,4 +240,25 @@ test('a block marked Completed is found whatever the case or spaces', () => {
   expect(blockCompleted(places, 'Nashik', 'Satana')).toBe(false);
   expect(blockCompleted(places, '', 'Chandwad')).toBe(false);
   expect(blockCompleted(null, 'Nashik', 'Chandwad')).toBe(false);
+});
+
+test('a place compares as the server compares it, and a blank never counts against a batch', () => {
+  const names = { devla: 'Deola' };
+  expect(placeKey('  Devla ', names)).toBe('deola');
+  expect(placeKey('NANDGAON')).toBe('nandgaon');
+  const at = (district: string, block: string) => ({ district, block });
+  expect(atPlace(at('Nashik', 'Devla'), at('nashik', 'Deola'), names)).toBe(true);
+  expect(atPlace(at('Nashik', 'Devla'), at('Nashik', 'Deola'))).toBe(false);          // no names: another block
+  expect(atPlace(at('', ''), at('Nashik', 'Yeola'))).toBe(true);                     // an older batch, no place yet
+  expect(atPlace(at('Nashik', 'Malegaon'), at('', ''))).toBe(true);                  // nothing typed yet
+  expect(atPlace(at('Nashik', 'Malegaon'), at('Nashik', 'Yeola'))).toBe(false);
+  expect(atPlace(at('Pune', ''), at('Nashik', ''))).toBe(false);
+});
+
+test('a chosen batch keeps what was typed only where it has nothing', () => {
+  const own = { ...NO_DETAILS, district: 'Nashik', grade: '7', schools: ['Lotus Shala'] };
+  const typed = { ...NO_DETAILS, district: 'Pune', block: 'Yeola', assessed_on: '2026-11-02', schools: ['Other'] };
+  expect(fillBlanks(own, typed)).toEqual({
+    district: 'Nashik', block: 'Yeola', cluster: '', grade: '7', assessed_on: '2026-11-02', schools: ['Lotus Shala'],
+  });
 });

@@ -13,7 +13,7 @@ from .api import _BATCH_COUNTS, api, db, engine, now
 from .auth import require_admin, require_user
 from .ignite import (apply_test_ignite, clean_grade, clean_text, default_school, ignite_on, name_as_school, number,
                      school_key, set_details, sheet_dict, student_grade, student_school)
-from .ignite_feed import key, place_key
+from .ignite_feed import BLOCK_NAMES, key, place_key
 from .models import Batch, IgniteBlock, IgniteDistrict, Sheet, State, Test, iso
 
 # What may be typed for each detail on a sheet.
@@ -124,7 +124,10 @@ def list_places():
     return jsonify({"places": [{"state_id": s, "district": d, "block": b, "school": sc,
                                 "status": status.get((key(d), place_key(b)), "") if not sc else ""}
                                for s, d, b, sc in places],
-                    "grades": sorted({r.grade for r in rows if r.grade})})
+                    "grades": sorted({r.grade for r in rows if r.grade}),
+                    # The other spellings of a block ("devla" is "Deola"), so the Check page lists a school
+                    # under its block whichever way the block was typed, as the server compares them.
+                    "block_names": dict(BLOCK_NAMES)})
 
 
 # ---- correcting a sheet --------------------------------------------------------------------

@@ -135,6 +135,8 @@ export interface Places {
   /** status: what an admin marked a block of the programme ("Completed", ...); '' for the rest. */
   places: { state_id: string; district: string; block: string; school: string; status?: string }[];
   grades: string[];
+  /** Other spellings of a block, by the spelling in small letters: { devla: 'Deola' }. */
+  block_names?: Record<string, string>;
 }
 /** Where each question (q1..q50) and field (Name, Roll Number, Mobile Number, gender) sits on the
  *  checked picture: [left, top, right, bottom] as fractions of the picture's width and height. */

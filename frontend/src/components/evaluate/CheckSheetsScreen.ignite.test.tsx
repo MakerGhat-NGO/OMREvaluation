@@ -115,22 +115,62 @@ test('the box is the school: the list names each school and its block, and a sub
   expect(screen.getByText('3 sheets from this school so far. These sheets are added to them.')).toBeInTheDocument();
 });
 
-test('one card holds the test, the state, the school and where and when the test was taken', async () => {
+test('one card, in order: the answer key, state, district, block, school, grade and day; no cluster, no list of schools', async () => {
   renderScreen();
   const school = await screen.findByLabelText('School');
   // The card has no role or label of its own: it is found from a box in it.
   // eslint-disable-next-line testing-library/no-node-access
   const card = school.closest('.card') as HTMLElement;
-  expect(within(card).getByText('Which test?')).toBeInTheDocument();
-  expect(within(card).getByText('State')).toBeInTheDocument();
-  const place = within(card).getByRole('group', { name: 'Where the test was taken' });
-  for (const label of [/^District/, /^Block/, /^Grade/, /^Cluster/]) {
-    expect(within(place).getByLabelText(label)).toBeInTheDocument();
-  }
-  expect(within(place).getByText('Date of the test')).toBeInTheDocument();
-  expect(within(place).getByText('The district and the block are needed. They go with every sheet of this school.')).toBeInTheDocument();
+  expect(screen.queryByText('Which test?')).toBeNull();
+  const boxes = ['Select the answer key for this school', 'State', 'District (needed)', 'Block (needed)', 'School', 'Grade']
+    .map(name => within(card).getByLabelText(name));
+  // Each box comes after the one before it on the page.
+  boxes.slice(1).forEach((box, i) => {
+    expect(boxes[i].compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  expect(within(card).getByText('Date of the test')).toBeInTheDocument();
+  expect(screen.queryByLabelText(/^Cluster/)).toBeNull();
+  expect(schoolsList()).toBeNull();
   // There is no second card with a heading of its own.
   expect(screen.queryByRole('heading', { name: 'Where the test was taken' })).toBeNull();
+});
+
+test('the district and block typed narrow the list of schools; one with no place yet stays, Devla is Deola', async () => {
+  batchesOnServer = [
+    schoolBatch('b1', 'ZPPS Sunderpur', { sheet_count: 3 }),                    // Nashik, Malegaon
+    schoolBatch('b2', 'Hill School', { block: 'Dindori' }),
+    schoolBatch('b3', 'Mango School', { block: 'Devla' }),
+    madeBatch('b4', 'Lotus Primary School', { schools: ['Lotus Primary School'], school: '' }),   // no place yet
+  ];
+  (api.get as jest.Mock).mockImplementation(async (url: string) => {
+    if (url === '/api/tests') return [endline];
+    if (url === '/api/states') return [maharashtra];
+    if (url === '/api/places') return { places: [], grades: [], block_names: { devla: 'Deola' } };
+    if (url === '/api/batches?test_id=t1&state_id=s1') return batchesOnServer;
+    return [];
+  });
+  renderScreen();
+  const options = async () => {
+    fireEvent.click(await screen.findByLabelText('School'));
+    const names = screen.getAllByRole('option').map(o => o.textContent);
+    fireEvent.keyDown(screen.getByLabelText('School'), { key: 'Escape' });
+    return names;
+  };
+  expect(await options()).toHaveLength(4);
+  fireEvent.change(screen.getByLabelText(/^District/), { target: { value: ' nashik ' } });
+  fireEvent.change(screen.getByLabelText(/^Block/), { target: { value: 'Deola' } });
+  expect(await options()).toEqual(['Mango School · Devla', 'Lotus Primary School']);
+  expect(screen.getByText(/Only schools of Deola, nashik are listed\./)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/^Block/), { target: { value: 'Yeola' } });
+  expect(await options()).toEqual(['Lotus Primary School']);
+
+  // The older school with no place keeps the district and block typed above it.
+  await choose('Lotus Primary School');
+  expect(screen.getByLabelText(/^District/)).toHaveValue(' nashik ');
+  expect(screen.getByLabelText(/^Block/)).toHaveValue('Yeola');
+  // The school chosen stays listed when the block is then corrected.
+  fireEvent.change(screen.getByLabelText(/^Block/), { target: { value: 'Satana' } });
+  expect(screen.getByLabelText('School')).toHaveTextContent('Lotus Primary School');
 });
 
 test('an older batch with no school typed is listed by its name', async () => {
@@ -155,8 +195,8 @@ test('a school added here makes a batch named after it, and the school is not as
   expect(schoolsList()).toBeNull();
   expect(getSession().details.schools).toEqual(['ZPPS Kesarwadi']);
 
-  fireEvent.change(screen.getByLabelText('District'), { target: { value: 'Nashik' } });
-  fireEvent.change(screen.getByLabelText('Block'), { target: { value: 'Malegaon' } });
+  fireEvent.change(screen.getByLabelText(/^District/), { target: { value: 'Nashik' } });
+  fireEvent.change(screen.getByLabelText(/^Block/), { target: { value: 'Malegaon' } });
   pick(container, [new File(['jpg'], 'IMG_1.jpg')]);
   fireEvent.click(await screen.findByRole('button', { name: 'Check 1 sheet' }));
   expect(await screen.findByRole('heading', { name: 'Finished: 1 sheet checked' })).toBeInTheDocument();
@@ -166,42 +206,46 @@ test('a school added here makes a batch named after it, and the school is not as
   });
 });
 
-test('the list of schools shows only for a batch that has none or several, and the place follows the school chosen', async () => {
+test('the place follows the school chosen, another school shows its own, and the list of schools is never asked for', async () => {
   batchesOnServer = [
-    schoolBatch('b1', 'ZPPS Sunderpur', { sheet_count: 3 }),
+    schoolBatch('b1', 'ZPPS Sunderpur', { sheet_count: 3, grade: '7' }),
     madeBatch('b2', 'Batch 1', { schools: [], school: '', district: 'Nashik', block: 'Yeola' }),
     schoolBatch('b3', 'Hill School', { schools: ['Hill School', 'Hidden High'], school: 'Hill School, Hidden High', block: 'Dindori' }),
   ];
   renderScreen();
   expect(await screen.findByLabelText('School')).toBeInTheDocument();
-  expect(schoolsList()).toBeNull();                                  // no school chosen yet
 
   await choose('ZPPS Sunderpur · Malegaon (3 sheets)');
-  expect(screen.getByLabelText('Block')).toHaveValue('Malegaon');
-  expect(schoolsList()).toBeNull();                                  // one school: it is the one chosen
+  expect(screen.getByLabelText(/^Block/)).toHaveValue('Malegaon');
+  expect(screen.getByLabelText('Grade')).toHaveValue('7');
 
+  // The list follows the block: a school of another block shows once that block is typed. Taking it gives
+  // its own details, whole (its grade is blank).
+  expect(screen.queryByRole('option', { name: 'Batch 1 · Yeola' })).toBeNull();
+  fireEvent.change(screen.getByLabelText(/^Block/), { target: { value: 'Yeola' } });
   await choose('Batch 1 · Yeola');
-  expect(screen.getByLabelText('Block')).toHaveValue('Yeola');
-  expect(schoolsList()).toBeInTheDocument();                         // none yet: add one
+  expect(screen.getByLabelText(/^Block/)).toHaveValue('Yeola');
+  expect(screen.getByLabelText('Grade')).toHaveValue('');
+  expect(schoolsList()).toBeNull();
 
+  fireEvent.change(screen.getByLabelText(/^Block/), { target: { value: 'Dindori' } });
   await choose('Hill School and Hidden High · Dindori');
-  expect(schoolsList()).toBeInTheDocument();                         // several: see them, add more
-  expect(screen.getByText('Hidden High')).toBeInTheDocument();
+  expect(schoolsList()).toBeNull();
+  expect(getSession().details.schools).toEqual(['Hill School', 'Hidden High']);
 
   // Leaving a batch of the list for a new school drops that batch's place: it is not meant for the new one.
   addSchool('Mango School');
-  expect(screen.getByLabelText('Block')).toHaveValue('');
-  expect(screen.getByLabelText('District')).toHaveValue('');
-  expect(schoolsList()).toBeNull();
+  expect(screen.getByLabelText(/^Block/)).toHaveValue('');
+  expect(screen.getByLabelText(/^District/)).toHaveValue('');
   expect(getSession().details.schools).toEqual(['Mango School']);
 });
 
 test('place typed before the school is kept when the school is added', async () => {
   renderScreen();
   await screen.findByLabelText('School');
-  fireEvent.change(screen.getByLabelText('District'), { target: { value: 'Nashik' } });
+  fireEvent.change(screen.getByLabelText(/^District/), { target: { value: 'Nashik' } });
   addSchool('Mango School');
-  expect(screen.getByLabelText('District')).toHaveValue('Nashik');
+  expect(screen.getByLabelText(/^District/)).toHaveValue('Nashik');
   expect(getSession().details.schools).toEqual(['Mango School']);
 });
 
@@ -212,7 +256,7 @@ test('the file names say one school: it is offered as the school; two schools ar
   expect(await screen.findByText('The file names say: school ZPPS Sunderpur, block Malegaon, grade 7.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Use these' }));
   expect(screen.getByLabelText('School')).toHaveTextContent('New: ZPPS Sunderpur');
-  expect(screen.getByLabelText('Block')).toHaveValue('Malegaon');
+  expect(screen.getByLabelText(/^Block/)).toHaveValue('Malegaon');
   expect(screen.getByLabelText('Grade')).toHaveValue('7');
   expect(getSession().details.schools).toEqual(['ZPPS Sunderpur']);
   // The school is chosen now: the names no longer offer it.

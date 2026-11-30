@@ -61,7 +61,8 @@ function SchoolsField({ value, options, disabled, className, onChange }: {
   );
 }
 
-export default function DetailFields({ value, onChange, places, stateId, disabled, oneColumn, showSchools = true }: {
+export default function DetailFields({ value, onChange, places, stateId, disabled, oneColumn, showSchools = true,
+  showCluster = true, part = 'all', needed = false }: {
   value: BatchDetails;
   onChange: (patch: Partial<BatchDetails>) => void;
   /** Names typed on earlier batches; null while they load or when they could not be loaded. */
@@ -73,6 +74,13 @@ export default function DetailFields({ value, onChange, places, stateId, disable
   /** False where the school is chosen above the form (the Check page, for a batch of one school): the list
    *  of schools is then left out, so the school is not asked for twice. */
   showSchools?: boolean;
+  /** False where the cluster is not asked for (the Check page). */
+  showCluster?: boolean;
+  /** 'place': only the district and the block, as two boxes of the form around them (the Check page puts them
+   *  between the state and the school); 'rest': the boxes after them. 'all': everything, in a grid of its own. */
+  part?: 'all' | 'place' | 'rest';
+  /** Marks the district and the block as needed (checking does not start without them). */
+  needed?: boolean;
 }) {
   const suggest = suggestionsFor(places, stateId, value);
   // The team said no more papers come for a block marked Completed: the teacher is told at once,
@@ -81,12 +89,18 @@ export default function DetailFields({ value, onChange, places, stateId, disable
   // Across both columns of the wide form; in the narrow card there is one column only (a span of 2
   // there would make a second, squeezed column).
   const wide = oneColumn ? undefined : 'md:col-span-2';
-  return (
-    <div className={oneColumn ? 'grid grid-cols-1 gap-3.5' : 'grid grid-cols-1 gap-4 md:grid-cols-2'}>
-      <SuggestBox label="District" value={value.district} options={suggest.districts} placeholder="e.g. Nashik"
+  const note = needed ? '(needed)' : undefined;
+  const place = (
+    <>
+      <SuggestBox label="District" note={note} value={value.district} options={suggest.districts} placeholder="e.g. Nashik"
         disabled={disabled} onChange={district => onChange({ district })} />
-      <SuggestBox label="Block" value={value.block} options={suggest.blocks} placeholder="e.g. Malegaon"
+      <SuggestBox label="Block" note={note} value={value.block} options={suggest.blocks} placeholder="e.g. Malegaon"
         disabled={disabled} onChange={block => onChange({ block })} />
+    </>
+  );
+  if (part === 'place') return place;
+  const rest = (
+    <>
       <div className={`grid grid-cols-2 gap-4 ${wide || ''}`}>
         <SuggestBox label="Grade" value={value.grade} options={suggest.grades} placeholder="e.g. 7" maxLength={50}
           disabled={disabled} onChange={grade => onChange({ grade })} />
@@ -95,11 +109,13 @@ export default function DetailFields({ value, onChange, places, stateId, disable
           onChange={assessed_on => onChange({ assessed_on })} />
       </div>
       {/* The master sheet's "Cluster (if get)": most sessions have none, so it is optional. */}
-      <label className={`field min-w-0 ${wide || ''}`}>
-        <span>Cluster <span className="field-note">(if there is one)</span></span>
-        <input className="input" type="text" maxLength={200} autoComplete="off" value={value.cluster}
-          disabled={disabled} onChange={e => onChange({ cluster: e.target.value })} />
-      </label>
+      {showCluster && (
+        <label className={`field min-w-0 ${wide || ''}`}>
+          <span>Cluster <span className="field-note">(if there is one)</span></span>
+          <input className="input" type="text" maxLength={200} autoComplete="off" value={value.cluster}
+            disabled={disabled} onChange={e => onChange({ cluster: e.target.value })} />
+        </label>
+      )}
       {showSchools && (
         <SchoolsField value={value.schools} options={suggest.schools} disabled={disabled} className={wide}
           onChange={schools => onChange({ schools })} />
@@ -110,6 +126,13 @@ export default function DetailFields({ value, onChange, places, stateId, disable
           No more papers were expected for this block. Check the block name. If these papers are late ones, carry on.
         </Notice>
       )}
+    </>
+  );
+  if (part === 'rest') return rest;
+  return (
+    <div className={oneColumn ? 'grid grid-cols-1 gap-3.5' : 'grid grid-cols-1 gap-4 md:grid-cols-2'}>
+      {place}
+      {rest}
     </div>
   );
 }

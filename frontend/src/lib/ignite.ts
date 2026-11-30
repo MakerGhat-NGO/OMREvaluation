@@ -136,6 +136,32 @@ export function suggestionsFor(places: Places | null, stateId: string, typed: Ba
   };
 }
 
+/** A district's or block's name for comparing, as the server compares them: capitals and extra spaces do not
+ *  count, and a block's other spelling is its programme name ("Devla" is "Deola"). */
+export function placeKey(text: string, names: Record<string, string> = {}): string {
+  const k = text.replace(/\s+/g, ' ').trim().toLowerCase();
+  return (names[k] ?? k).replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/** Is the batch at the district and block typed so far? A blank on either side does not count against it
+ *  (an older batch has no place yet), the same rule the server uses to add sheets to a batch. */
+export function atPlace(b: Pick<Batch, 'district' | 'block'>, typed: Pick<BatchDetails, 'district' | 'block'>,
+  names: Record<string, string> = {}): boolean {
+  return (['district', 'block'] as const).every(field => {
+    const have = placeKey(b[field] || '', names);
+    const want = placeKey(typed[field], names);
+    return !have || !want || have === want;
+  });
+}
+
+/** A batch's details, with each blank one taken from what was typed before it was chosen (an older batch has
+ *  no district or block yet: the ones typed above it stay). */
+export const fillBlanks = (own: BatchDetails, typed: BatchDetails): BatchDetails => ({
+  ...own,
+  district: own.district || typed.district, block: own.block || typed.block, cluster: own.cluster || typed.cluster,
+  grade: own.grade || typed.grade, assessed_on: own.assessed_on || typed.assessed_on,
+});
+
 /** Sheets that count: the ones not left out. */
 export const keptSheets = (sheets: Sheet[]) => sheets.filter(s => !s.left_out);
 
