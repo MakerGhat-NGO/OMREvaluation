@@ -47,9 +47,9 @@ organisation owns, not in a personal one.
    **Save**.
 5. Open **Clients** and press **Create client**:
    - Application type: **Web application**. Name: `OMR Tool`.
-   - **Authorized JavaScript origins**: add the address people open the app at, for example
-     `https://omr-makerghat.azurewebsites.net` (and every other address that opens the app, such as a
-     makerghat.org address that points to it). Give only the scheme and the host, with no path. To try the
+   - **Authorized JavaScript origins**: add the address people open the app at (for MakerGhat:
+     `https://omr.makerghat.org`), and every other address that opens the app, such as its own
+     `azurewebsites.net` address if anyone uses it. Give only the scheme and the host, with no path. To try the
      real Google on this PC before go-live, also add `http://localhost` and `http://localhost:<port>` for
      the port you start the app on (Google's page says to add both for local tests). Nothing else is needed:
      no redirect address.
