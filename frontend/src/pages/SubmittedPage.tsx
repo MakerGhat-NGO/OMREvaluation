@@ -209,9 +209,9 @@ function SessionsTable({ sessions, onStudents }: { sessions: SubmittedSession[];
               <td className={TD}>
                 <span className="flex items-center gap-3">
                   <button type="button" className="btn btn-secondary btn-small" onClick={() => onStudents(s)}>
-                    Students<span className="sr-only"> of {s.name}</span>
+                    Students<span className="sr-only"> of {schoolsText(s.schools) || s.name}</span>
                   </button>
-                  <Link className="link" to={`/batches/${s.id}`}>Batch<span className="sr-only"> {s.name}</span></Link>
+                  <Link className="link" to={`/batches/${s.id}`}>Results<span className="sr-only"> of {schoolsText(s.schools) || s.name}</span></Link>
                 </span>
               </td>
             </tr>

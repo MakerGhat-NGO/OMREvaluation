@@ -87,7 +87,16 @@ export const setTestId = (testId: string) =>
 export const setStateId = (stateId: string) =>
   updateSession(current => (current.stateId === stateId ? {} : { stateId, batchId: '', newBatchName: '' }));
 export const setBatchId = (batchId: string) => updateSession({ batchId, newBatchName: '' });
-export const setNewBatch = (name: string) => updateSession({ batchId: NEW_BATCH, newBatchName: name });
+export const setNewBatch = (name: string) =>
+  updateSession(current => ({
+    batchId: NEW_BATCH,
+    newBatchName: name,
+    // IGNITE: a new batch is one school's, named after it, so the name is its school. Leaving a batch of
+    // the list for a new one drops that batch's district, block and the rest: they are not meant for it.
+    ...(current.sendDetails
+      ? { details: { ...(current.batchId !== '' && current.batchId !== NEW_BATCH ? NO_DETAILS : current.details), schools: [name] } }
+      : {}),
+  }));
 export const setDetails = (patch: Partial<BatchDetails>) =>
   updateSession(current => ({ details: { ...current.details, ...patch } }));
 

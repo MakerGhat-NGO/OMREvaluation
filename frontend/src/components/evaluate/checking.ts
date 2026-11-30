@@ -2,6 +2,7 @@
 // pages one at a time, and count what comes back. It runs outside the screen (see session.ts), so
 // moving to another tab of the app does not stop it; closing the browser tab does.
 import { api, ApiError, Batch, Sheet } from '../../lib/api';
+import { schoolsForNew } from '../../lib/ignite';
 import { PageImage, pagesOf } from '../../lib/pages';
 import { sheetKind } from '../../lib/sheets';
 import {
@@ -267,7 +268,9 @@ export async function startChecking(testId: string): Promise<void> {
   let batch: Pick<Batch, 'id'> | null = batchId === NEW_BATCH ? null : { id: batchId };
   if (!batch) {
     batch = await api.post<Batch>('/api/batches', {
-      test_id: testId, state_id: stateId || null, name: newBatchName.trim(), ...(details || {}),
+      test_id: testId, state_id: stateId || null, name: newBatchName.trim(),
+      // IGNITE: a new batch is one school's and is named after it: that school comes first.
+      ...(details ? { ...details, schools: schoolsForNew(newBatchName, details.schools) } : {}),
     }).catch(cannotStart);
     if (!batch) return;
     updateSession({ batchId: batch.id, newBatchName: '' });

@@ -123,7 +123,7 @@ test('switched off, the results look as they always did', async () => {
 
 test('a flagged sheet is corrected, rescored and marked as checked, then the batch is submitted', async () => {
   renderPage();
-  await screen.findByRole('heading', { name: 'Saykheda 7' });
+  await screen.findByRole('heading', { name: 'Janta Highschool' });
   // The flagged sheet is first in the list, so it is the open one.
   const submit = screen.getByRole('button', { name: 'Submit this batch' });
   expect(submit).toBeDisabled();
@@ -199,13 +199,35 @@ test('with every step done, the list shows ticks and Submit is open', async () =
 
 test('the sheet panel shows the student under the picture and keeps the rest folded', async () => {
   renderPage();
-  await screen.findByRole('heading', { name: 'Saykheda 7' });
+  await screen.findByRole('heading', { name: 'Janta Highschool' });
   const student = within(screen.getByLabelText('Student details'));
   ['Name', 'Roll number', 'Gender', 'Activity score'].forEach(label => expect(student.getByText(label)).toBeInTheDocument());
   expect(student.queryByText('Answer key')).toBeNull();
   const rest = within(screen.getByText('More about this sheet').closest('details')!);
-  ['State', 'Batch', 'Answer key', 'Scan', 'Checked'].forEach(label => expect(rest.getByText(label)).toBeInTheDocument());
+  ['State', 'Answer key', 'Scan', 'Checked'].forEach(label => expect(rest.getByText(label)).toBeInTheDocument());
+  // A batch is one school's and the School row says it: no separate Batch row.
+  expect(rest.queryByText('Batch')).toBeNull();
   expect(screen.getByText('More about this sheet').closest('details')).not.toHaveAttribute('open');
+});
+
+test('a batch is called by its school, and by its name only while no school is known', async () => {
+  const first = renderPage();
+  await screen.findByRole('heading', { name: 'Janta Highschool' });
+  expect(screen.queryByRole('heading', { name: 'Saykheda 7' })).toBeNull();
+  first.unmount();
+
+  // No school known (a batch the server could not give one): the name is the title and the sheet keeps its Batch row.
+  batch = { ...batch, school: '', schools: [] };
+  renderPage();
+  await screen.findByRole('heading', { name: 'Saykheda 7' });
+  const rest = within(screen.getByText('More about this sheet').closest('details')!);
+  expect(rest.getByText('Batch')).toBeInTheDocument();
+});
+
+test('switched off, the batch keeps its name as the title even when the server still sends a school', async () => {
+  renderPage({ ...teacher, features: { ignite: false } });
+  await screen.findByRole('heading', { name: 'Saykheda 7' });
+  expect(screen.queryByRole('heading', { name: 'Janta Highschool' })).toBeNull();
 });
 
 test('the results list says where each batch stands', () => {
@@ -238,7 +260,7 @@ test('a hands-on score is typed beside the student and saved on Enter', async ()
 
 test('a sheet left out is in no count and blocks nothing', async () => {
   renderPage();
-  await screen.findByRole('heading', { name: 'Saykheda 7' });
+  await screen.findByRole('heading', { name: 'Janta Highschool' });
   fireEvent.click(screen.getByRole('button', { name: 'Leave it out' }));
   await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/sheets/s2', { left_out: true }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeEnabled());
@@ -406,7 +428,7 @@ test('clearing the grade of the session asks for the grade of each student at on
 test('a student can have a school and a grade of their own, set in the correction form', async () => {
   batch = { ...batch, schools: ['ZPPS One', 'ZPPS Two'], school: 'ZPPS One, ZPPS Two' };
   renderPage();
-  await screen.findByRole('heading', { name: 'Saykheda 7' });
+  await screen.findByRole('heading', { name: 'ZPPS One and ZPPS Two' });
   fireEvent.click(screen.getByRole('button', { name: 'Correct this sheet' }));
   fireEvent.click(screen.getByRole('combobox', { name: 'School' }));
   fireEvent.click(await screen.findByRole('option', { name: 'ZPPS Two' }));

@@ -61,7 +61,7 @@ function SchoolsField({ value, options, disabled, className, onChange }: {
   );
 }
 
-export default function DetailFields({ value, onChange, places, stateId, disabled, oneColumn }: {
+export default function DetailFields({ value, onChange, places, stateId, disabled, oneColumn, showSchools = true }: {
   value: BatchDetails;
   onChange: (patch: Partial<BatchDetails>) => void;
   /** Names typed on earlier batches; null while they load or when they could not be loaded. */
@@ -70,6 +70,9 @@ export default function DetailFields({ value, onChange, places, stateId, disable
   disabled?: boolean;
   /** In a narrow card (beside the sheet on the results screen) the boxes go one under the other. */
   oneColumn?: boolean;
+  /** False where the school is chosen above the form (the Check page, for a batch of one school): the list
+   *  of schools is then left out, so the school is not asked for twice. */
+  showSchools?: boolean;
 }) {
   const suggest = suggestionsFor(places, stateId, value);
   // The team said no more papers come for a block marked Completed: the teacher is told at once,
@@ -97,8 +100,10 @@ export default function DetailFields({ value, onChange, places, stateId, disable
         <input className="input" type="text" maxLength={200} autoComplete="off" value={value.cluster}
           disabled={disabled} onChange={e => onChange({ cluster: e.target.value })} />
       </label>
-      <SchoolsField value={value.schools} options={suggest.schools} disabled={disabled} className={wide}
-        onChange={schools => onChange({ schools })} />
+      {showSchools && (
+        <SchoolsField value={value.schools} options={suggest.schools} disabled={disabled} className={wide}
+          onChange={schools => onChange({ schools })} />
+      )}
       {completed && (
         <Notice tone="warn" className={wide}
           title={`${value.block.trim()} is marked Completed`}>

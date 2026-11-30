@@ -17,7 +17,7 @@ import { useToast } from '../components/Toast';
 import { Chip, EmptyState, LiveCount, Notice } from '../components/ui';
 import { api, ApiError, Batch, Me, Sheet, Test } from '../lib/api';
 import { capitalise, fmtScore, friendlyDate, plural, whoDid } from '../lib/format';
-import { igniteOn, keptSheets, lacksOf } from '../lib/ignite';
+import { batchTitle, igniteOn, keptSheets, lacksOf } from '../lib/ignite';
 import {
   checkSummary, countKinds, Problem, problemsOf, rollNumber, SheetKind, sheetKind, sheetTitle, sourceLabel, studentName,
 } from '../lib/sheets';
@@ -378,14 +378,16 @@ function BatchResults({ id, me }: { id: string; me: Me }) {
 
   const { batch, test } = data;
   const all = data.sheets;
-  const title = batch.name || batch.test_name || test.name;
+  // A batch is one school's: with IGNITE the school is its name (see batchTitle).
+  const named = batchTitle(batch, ignite);
+  const title = named || batch.test_name || test.name;
   const maxScore = Object.keys(test.answer_key || {}).length * test.marks_correct;
   const outOf = maxScore > 0 ? ` of ${fmtScore(maxScore)}` : '';
   // The server's figure, so this line and the Results list round the same way.
   const average = batch.average_score;
   const summary = [
     batch.state_name || '',
-    batch.name ? batch.test_name || test.name : '', // otherwise the title already names the test
+    named ? batch.test_name || test.name : '', // otherwise the title already names the test
     friendlyDate(batch.created_at),
     plural(keptSheets(all).length, 'sheet'),
     average == null ? '' : `average ${fmtScore(average)}${outOf}`,

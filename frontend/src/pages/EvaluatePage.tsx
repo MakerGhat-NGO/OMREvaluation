@@ -18,7 +18,7 @@ import { EmptyState, Notice } from '../components/ui';
 import { api, Batch, Me, Places, State, Test } from '../lib/api';
 import { driveOf } from '../lib/drive';
 import { capitalise, plural } from '../lib/format';
-import { addSchool, BatchDetails, detailsOf, guessDetails, igniteOn } from '../lib/ignite';
+import { BatchDetails, batchLabel, detailsOf, guessDetails, igniteOn } from '../lib/ignite';
 
 const scrollBehavior = (): ScrollBehavior =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -210,23 +210,25 @@ export default function EvaluatePage({ me }: { me: Me }) {
   // least one sheet must open: a list of files that cannot be opened has nothing to check.
   const canStart = test !== null && !noAnswers && placed && !detailsMissing && files.length > 0 && !locked
     && (counting || sheets > 0);
-  // What the names of the scans say about the schools ("Name_G7_ZPPS Sunderpur_Malegaon.pdf"): the
-  // grade and block for the boxes still empty, and the schools not added yet.
+  // What the names of the scans say about the school ("Name_G7_ZPPS Sunderpur_Malegaon.pdf"): the grade and
+  // block for the boxes still empty, and the school when they name just one and none is chosen yet.
   const fromNames: Partial<BatchDetails> = {};
-  let newSchools: string[] = [];
+  let nameSchool = '';
   if (ignite && !locked) {
     const guess = guessDetails(files.map(f => f.file.name));
     (['grade', 'block'] as const).forEach(key => {
       if (guess[key] && details[key].trim() === '') fromNames[key] = guess[key];
     });
-    const all = (guess.schools || []).reduce(addSchool, details.schools);
-    newSchools = all.slice(details.schools.length);
-    if (newSchools.length) fromNames.schools = all;
+    if (batchId === '' && guess.schools?.length === 1) nameSchool = guess.schools[0];
   }
   const fromNamesText = [
-    newSchools.length > 3 ? `${newSchools.slice(0, 3).join(', ')} and ${newSchools.length - 3} more schools` : newSchools.join(', '),
-    fromNames.block && `block ${fromNames.block}`, fromNames.grade && `grade ${fromNames.grade}`,
+    nameSchool && `school ${nameSchool}`, fromNames.block && `block ${fromNames.block}`,
+    fromNames.grade && `grade ${fromNames.grade}`,
   ].filter(Boolean).join(', ');
+  const useFromNames = () => {
+    if (nameSchool) setNewBatch(nameSchool);
+    setDetails(fromNames);
+  };
 
   let buttonLabel = 'Check sheets';
   if (checking) buttonLabel = 'Checking…';
@@ -272,9 +274,11 @@ export default function EvaluatePage({ me }: { me: Me }) {
   };
 
   // A new batch is made when checking starts, so an empty batch is never left behind. Until then its
-  // name is shown as the chosen one.
+  // name is shown as the chosen one. IGNITE: the name is the school, and the server gives the batch it
+  // already has for that school at the same district and block (a school of that name in another block is
+  // another school, and a batch already submitted is not added to), so the list is not searched here.
   const addBatch = (name: string) => {
-    const existing = (batches || []).find(b => b.name.toLowerCase() === name.toLowerCase());
+    const existing = ignite ? undefined : (batches || []).find(b => b.name.toLowerCase() === name.toLowerCase());
     if (existing) setBatchId(existing.id);
     else setNewBatch(name);
     setAdding(null);
@@ -300,12 +304,16 @@ export default function EvaluatePage({ me }: { me: Me }) {
   const stateList = states || [];
   const batchList = batches || [];
   const chosenBatch = batchList.find(b => b.id === batchId) || null;
-  let batchHint = 'The sheets go into this batch. More can be added to it at any time.';
+  // IGNITE: a batch is one school's, so the box is the school and says so.
+  let batchHint = ignite ? 'Choose the school these sheets are from, or add it. More sheets can be added at any time.'
+    : 'The sheets go into this batch. More can be added to it at any time.';
   if (!stateId) batchHint = 'Choose a state first.';
-  else if (batches === null) batchHint = 'Loading batches…';
-  else if (batchId === NEW_BATCH) batchHint = 'This batch is made when checking starts.';
+  else if (batches === null) batchHint = ignite ? 'Loading schools…' : 'Loading batches…';
+  else if (batchId === NEW_BATCH) batchHint = ignite ? 'This school is added when checking starts.' : 'This batch is made when checking starts.';
   else if (chosenBatch && chosenBatch.sheet_count > 0) {
-    batchHint = `${plural(chosenBatch.sheet_count, 'sheet')} in this batch so far. These sheets are added to it.`;
+    batchHint = ignite
+      ? `${plural(chosenBatch.sheet_count, 'sheet')} from this school so far. These sheets are added to them.`
+      : `${plural(chosenBatch.sheet_count, 'sheet')} in this batch so far. These sheets are added to it.`;
   }
 
   return (
@@ -366,28 +374,31 @@ export default function EvaluatePage({ me }: { me: Me }) {
             </div>
 
             <div className="field min-w-0">
-              <label htmlFor="batch-choice">Batch</label>
+              <label htmlFor="batch-choice">{ignite ? 'School' : 'Batch'}</label>
               {adding === 'batch' ? (
-                <NewNameForm id="new-batch-name" label="New batch" placeholder="e.g. ZP Mahalpatane, Grade 7"
-                  addText="Use this name" saving={false} error="" onAdd={addBatch} onCancel={closeNameBox} />
+                <NewNameForm id="new-batch-name" label={ignite ? 'New school' : 'New batch'}
+                  placeholder={ignite ? 'e.g. ZPPS Sunderpur' : 'e.g. ZP Mahalpatane, Grade 7'}
+                  addText={ignite ? 'Add school' : 'Use this name'} saving={false} error="" onAdd={addBatch}
+                  onCancel={closeNameBox} />
               ) : (
                 <div className="flex gap-2">
                   <SelectBox id="batch-choice" plain={!ignite} wrapClassName="min-w-0 flex-1" value={batchId}
                     disabled={locked || !stateId} onChange={setBatchId}
                     placeholder={!stateId ? 'Choose a state first'
-                      : batchList.length === 0 && batches !== null ? 'No batches yet' : 'Choose a batch'}
+                      : batchList.length === 0 && batches !== null ? (ignite ? 'No schools yet' : 'No batches yet')
+                        : ignite ? 'Choose a school' : 'Choose a batch'}
                     options={[
                       ...(batchId === NEW_BATCH ? [{ value: NEW_BATCH, label: `New: ${newBatchName}` }] : []),
                       // A submitted batch is with the admin: no sheets are added to it.
                       ...batchList.map(b => ({
                         value: b.id,
-                        label: `${b.name}${b.submitted_at ? ' (submitted)' : b.sheet_count > 0 ? ` (${plural(b.sheet_count, 'sheet')})` : ''}`,
+                        label: `${ignite ? batchLabel(b) : b.name}${b.submitted_at ? ' (submitted)' : b.sheet_count > 0 ? ` (${plural(b.sheet_count, 'sheet')})` : ''}`,
                         disabled: !!b.submitted_at,
                       })),
                     ]} />
                   <button type="button" className="btn btn-secondary shrink-0" disabled={locked || !stateId}
                     onClick={() => openNameBox('batch')}>
-                    New batch
+                    {ignite ? 'New school' : 'New batch'}
                   </button>
                 </div>
               )}
@@ -399,13 +410,16 @@ export default function EvaluatePage({ me }: { me: Me }) {
             <section aria-labelledby="details-title" className="card flex flex-col gap-4">
               <div className="flex flex-col gap-1">
                 <h2 id="details-title" className="section-title">Where the test was taken</h2>
-                <p className="hint">The district and the block are needed. They go with every sheet of this batch.</p>
+                <p className="hint">The district and the block are needed. They go with every sheet of this school.</p>
               </div>
-              <DetailFields value={details} onChange={setDetails} places={places} stateId={stateId} disabled={locked} />
+              {/* The school is the one chosen above, so the list of schools shows only for a batch that has none or
+                  has several. More schools are added to a batch on its results page. */}
+              <DetailFields value={details} onChange={setDetails} places={places} stateId={stateId} disabled={locked}
+                showSchools={batchId !== '' && details.schools.length !== 1} />
               {fromNamesText && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <p className="hint min-w-0">The file names say: {fromNamesText}.</p>
-                  <button type="button" className="btn btn-secondary btn-small" onClick={() => setDetails(fromNames)}>
+                  <button type="button" className="btn btn-secondary btn-small" onClick={useFromNames}>
                     Use these
                   </button>
                 </div>

@@ -1,8 +1,9 @@
 import { parseQuestions, skillMapOf } from '../components/ignite/keyDashboard';
 import { Batch, Places, Sheet } from './api';
 import {
-  addSchool, batchSteps, belowPassText, blockCompleted, dayText, detailsFromFileName, detailsOf, fillText, guessDetails, igniteOn, lackText,
-  lacksOf, NO_DETAILS, schoolKey, schoolsText, scoreOf, submitBlocker, suggestionsFor, todayInIndia,
+  addSchool, batchLabel, batchSteps, batchTitle, belowPassText, blockCompleted, dayText, detailsFromFileName, detailsOf, fillText,
+  guessDetails, igniteOn, lackText, lacksOf, NO_DETAILS, schoolKey, schoolsForNew, schoolsOf, schoolsText, scoreOf, submitBlocker,
+  suggestionsFor, todayInIndia,
 } from './ignite';
 
 // A paper with its gender marked and the session's grade, the way a well-read sheet is.
@@ -41,6 +42,28 @@ test('the grade and block are guessed when most files agree, and every school is
   expect(guessDetails(names)).toEqual({ grade: '7', schools: ['ZPPS Sunderpur', 'ZPPS Kesarwadi'], block: 'Malegaon' });
   expect(guessDetails(['A_G7_One_Malegaon.pdf', 'B_G8_Two_Niphad.pdf'])).toEqual({ schools: ['One', 'Two'] });
   expect(guessDetails(['class7.pdf'])).toEqual({});
+});
+
+test('a batch is called by its school: one, two, or the first and a count; the name only when no school is known', () => {
+  const named = (over: Partial<Batch>) => batch({ name: 'Typed name', block: '', ...over });
+  expect(batchTitle(named({ schools: ['ZPPS Sunderpur'] }), true)).toBe('ZPPS Sunderpur');
+  expect(batchTitle(named({ schools: ['A', 'B'] }), true)).toBe('A and B');
+  expect(batchTitle(named({ schools: ['A', 'B', 'C', 'D'] }), true)).toBe('A and 3 more');
+  expect(batchTitle(named({ schools: [] }), true)).toBe('Typed name');
+  expect(batchTitle(named({ schools: undefined, school: 'Old School' }), true)).toBe('Old School');   // a server from before the list
+  expect(batchTitle(named({ schools: undefined, school: '' }), true)).toBe('Typed name');
+  // With IGNITE off the name stays, even when the server still sends the schools it was given.
+  expect(batchTitle(named({ schools: ['ZPPS Sunderpur'] }), false)).toBe('Typed name');
+  expect(schoolsOf(named({ schools: undefined, school: 'Old School' }))).toEqual(['Old School']);
+  // The Check page's list adds the block, so two schools of the same name in two blocks can be told apart.
+  expect(batchLabel(named({ schools: ['ZPPS Sunderpur'], block: 'Malegaon' }))).toBe('ZPPS Sunderpur · Malegaon');
+  expect(batchLabel(named({ schools: ['ZPPS Sunderpur'], block: '' }))).toBe('ZPPS Sunderpur');
+});
+
+test('a batch made for a school has that school first, then any other, each once', () => {
+  expect(schoolsForNew('  ZPPS  Sunderpur ', [])).toEqual(['ZPPS Sunderpur']);
+  expect(schoolsForNew('ZPPS Sunderpur', ['Hidden High', 'Z.P.P.S. Sunderpur'])).toEqual(['ZPPS Sunderpur', 'Hidden High']);
+  expect(schoolsForNew('###', ['Hidden High'])).toEqual(['Hidden High']);
 });
 
 test('a school is added once, however it is spelt', () => {

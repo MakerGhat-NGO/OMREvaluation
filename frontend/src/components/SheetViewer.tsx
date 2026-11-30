@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { Batch, Me, Sheet, sheetImageUrl, Test } from '../lib/api';
 import { fmtScore, friendlyDate, whoDid } from '../lib/format';
-import { dayText } from '../lib/ignite';
+import { dayText, igniteOn, schoolsOf } from '../lib/ignite';
 import {
   FIELD, gender, mobileNumber, Problem, problemsOf, rollNumber, sheetKind, sheetTitle, sourceLabel, studentName,
 } from '../lib/sheets';
@@ -95,7 +95,8 @@ function detailRows(sheet: Sheet, test: Test, batch?: Batch, me?: Me): [string, 
     ...([['District', batch?.district], ['Block', batch?.block], ['School', schoolText],
       ['Grade', sheet.grade || batch?.grade], ['Date of the test', dayText(batch?.assessed_on)]]
       .filter(row => row[1]) as [string, string][]),
-    ['Batch', batch?.name || none],
+    // With IGNITE a batch is one school's and the School row above says it, so the batch's own name is left out.
+    ...(igniteOn(me) && batch && schoolsOf(batch).length > 0 ? [] : [['Batch', batch?.name || none] as [string, string]]),
     ['Answer key', test.name],
     ['Scan', sourceLabel(sheet)],
     ['Checked', [when, who && `by ${who}`].filter(Boolean).join(' ') || none],

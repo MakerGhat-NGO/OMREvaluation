@@ -13,12 +13,34 @@ export interface BatchDetails {
 
 export const NO_DETAILS: BatchDetails = { district: '', block: '', cluster: '', schools: [], grade: '', assessed_on: '' };
 
+/** The schools of a batch as the server sends them (a server from before the list sends only school). With
+ *  IGNITE on, a batch with no school typed has its own name as its school, so this is rarely empty. */
+export const schoolsOf = (b: Pick<Batch, 'school' | 'schools'>): string[] => b.schools ?? (b.school ? [b.school] : []);
+
 export const detailsOf = (
   b: Pick<Batch, 'district' | 'block' | 'cluster' | 'school' | 'schools' | 'grade' | 'assessed_on'>,
 ): BatchDetails => ({
-  district: b.district || '', block: b.block || '', cluster: b.cluster || '', schools: b.schools ?? (b.school ? [b.school] : []),
+  district: b.district || '', block: b.block || '', cluster: b.cluster || '', schools: schoolsOf(b),
   grade: b.grade || '', assessed_on: b.assessed_on || '',
 });
+
+/** What a batch is called on screen. With IGNITE on a batch is one school's, so the school is its name: the
+ *  school, "A and B" for two, "A and 3 more" for more. The name typed for the batch shows when no school is
+ *  known, and always with IGNITE off (a server that had it on keeps the schools it was given). */
+export function batchTitle(b: Pick<Batch, 'name' | 'school' | 'schools'>, ignite: boolean): string {
+  const schools = ignite ? schoolsOf(b) : [];
+  if (schools.length === 0) return b.name;
+  if (schools.length === 1) return schools[0];
+  return schools.length === 2 ? `${schools[0]} and ${schools[1]}` : `${schools[0]} and ${schools.length - 1} more`;
+}
+
+/** The batch as the Check page's list names it with IGNITE on: the school, and the block when there is one,
+ *  so two schools of the same name in different blocks can be told apart. */
+export const batchLabel = (b: Pick<Batch, 'name' | 'school' | 'schools' | 'block'>): string =>
+  `${batchTitle(b, true)}${b.block ? ` · ${b.block}` : ''}`;
+
+/** The schools of a batch made for this school: it first, then any other already typed, each once. */
+export const schoolsForNew = (name: string, others: string[]): string[] => others.reduce(addSchool, addSchool([], name));
 
 /** A school's name for comparing, as the server compares them: "Z.P.P.S. Sunderpur" and "zpps sunderpur"
  *  are one school. Letters (with their vowel signs) of any script count, so Marathi names compare too. */

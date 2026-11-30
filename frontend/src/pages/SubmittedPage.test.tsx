@@ -98,7 +98,7 @@ describe('the sessions', () => {
 
   it('opens the students of one session', async () => {
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Students of Ramnagar 7' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Students of ZPPS Sunderpur' }));
     expect(await screen.findByRole('table', { name: /The students of the submitted sessions/ })).toBeInTheDocument();
     await waitFor(() => expect(asked().some(u => u.startsWith('/api/ignite/submitted/students?') && u.includes('session=b1'))).toBe(true));
     expect(screen.getByText('Ramnagar 7: Nashik, Dindori, ZPPS Sunderpur')).toBeInTheDocument();

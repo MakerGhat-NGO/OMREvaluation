@@ -11,7 +11,7 @@ import BatchesSkeleton from '../components/skeletons/BatchesSkeleton';
 import { Chip, EmptyState, LiveCount, Notice } from '../components/ui';
 import { api, ApiError, Batch, Me } from '../lib/api';
 import { capitalise, fmtScore, friendlyDate, isWithinDays, plural, whoDid } from '../lib/format';
-import { igniteOn } from '../lib/ignite';
+import { batchTitle, igniteOn, schoolsOf } from '../lib/ignite';
 
 type Show = 'all' | 'mine' | 'check';
 
@@ -85,9 +85,9 @@ function loadProblem(e: unknown): LoadProblem {
   }
 }
 
-/** True when every typed word is in the batch name, the state, the test name or the checker's email. */
-function matchesSearch(b: Batch, words: string[]): boolean {
-  const text = [b.name, b.state_name, b.test_name, b.created_by].join('\n').toLowerCase();
+/** True when every typed word is in the batch name, its schools, the state, the test name or the checker's email. */
+function matchesSearch(b: Batch, words: string[], ignite: boolean): boolean {
+  const text = [b.name, ignite ? schoolsOf(b).join(' ') : '', b.state_name, b.test_name, b.created_by].join('\n').toLowerCase();
   return words.every(word => text.includes(word));
 }
 
@@ -136,7 +136,8 @@ export function batchStep(b: Batch): { text: string; tone: string } | null {
 /** One set of checked sheets: a card that opens its results. */
 function BatchRow({ batch: b, me, onOpen }: { batch: Batch; me: Me; onOpen: (batchId: string) => void }) {
   const testName = (b.test_name || '').trim();
-  const title = (b.name || '').trim() || testName || 'No name';
+  // A batch is one school's: with IGNITE its school is its name (see batchTitle).
+  const title = (batchTitle(b, igniteOn(me)) || '').trim() || testName || 'No name';
   const about = [b.state_name || '', title === testName ? '' : testName, friendlyDate(b.created_at), whoDid(b.created_by || '', me.user)]
     .filter(Boolean)
     .join(' · ');
@@ -249,7 +250,7 @@ export default function BatchesPage({ me }: { me: Me }) {
     const shown = batches.filter(b =>
       (show !== 'mine' || b.created_by === me.user.email)
       && (show !== 'check' || b.review_count > 0)
-      && matchesSearch(b, words));
+      && matchesSearch(b, words, igniteOn(me)));
     const now = new Date();
     const thisWeek = shown.filter(b => isWithinDays(b.created_at, 7, now));
     const earlier = shown.filter(b => !isWithinDays(b.created_at, 7, now));
