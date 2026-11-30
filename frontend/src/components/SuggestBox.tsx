@@ -2,10 +2,48 @@
 // cannot be styled). Anything can still be typed: the list only helps to spell a name the way it
 // was spelt before. Arrow keys move through the list, Enter takes a name, Escape closes it.
 import classNames from 'classnames';
-import { KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { IconCheck, IconChevronDown } from './Icons';
+import { KeyboardEvent, ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { IconCheck, IconChevronDown, IconPlus } from './Icons';
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** A name as it is compared: capitals, spaces, dots and other marks do not count ("Z.P. Nashik " = "zp nashik"). */
+export const looseKey = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/** How many letters must change to turn one word into the other. */
+function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** The names spelt nearly like the one typed (one letter off, two in a long name): offered as "Did you mean". */
+export function nearNames(options: string[], typed: string, keyOf: (name: string) => string = looseKey): string[] {
+  const t = keyOf(typed);
+  if (t.length < 3) return [];
+  return options.filter(o => {
+    const k = keyOf(o);
+    if (k === t) return false;
+    const allowed = Math.max(k.length, t.length) >= 8 ? 2 : 1;
+    return Math.abs(k.length - t.length) <= allowed && editDistance(k, t) <= allowed;
+  });
+}
+
+/** A line under a box, in the app's highlight, saying the name typed is new. */
+export function NewNameNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="m-0 mt-2 flex items-start gap-2 rounded-[10px] bg-coral-wash px-3 py-2 text-[15px] font-normal leading-[22px] text-heading">
+      <IconPlus size={16} className="mt-[3px] shrink-0 text-brand" />
+      <span className="min-w-0">{children}</span>
+    </p>
+  );
+}
 
 /** The names to show for what is typed: the ones that start with it first, then the ones that hold it. */
 export function matching(options: string[], typed: string): string[] {
@@ -17,9 +55,13 @@ export function matching(options: string[], typed: string): string[] {
 }
 
 export default function SuggestBox({ label, note, value, options, placeholder, maxLength = 200, disabled, onChange, onPick,
-  onEnter }: {
+  onEnter, newNote, keyOf = looseKey }: {
   label: string;
   note?: string;
+  /** Shown in a highlight under the box when the name typed is not one of the list (a new district, say). */
+  newNote?: string;
+  /** How two names are compared: a name typed that is one of the list spelt another way becomes the list's. */
+  keyOf?: (name: string) => string;
   value: string;
   /** The names to suggest. */
   options: string[];
@@ -42,8 +84,16 @@ export default function SuggestBox({ label, note, value, options, placeholder, m
   /** The name the arrow keys are on, as its place in the list; -1 for none. */
   const [active, setActive] = useState(-1);
 
-  const shown = useMemo(() => (typing ? matching(options, value) : options), [options, value, typing]);
+  const [focused, setFocused] = useState(false);
+
+  const found = useMemo(() => (typing ? matching(options, value) : options), [options, value, typing]);
+  // Nothing starts with or holds what is typed: the names spelt nearly like it are offered instead.
+  const near = useMemo(() => (typing && found.length === 0 ? nearNames(options, value, keyOf) : []), [typing, found, options, value, keyOf]);
+  const shown = found.length > 0 ? found : near;
   const showing = open && !disabled && options.length > 0;
+  const typedKey = keyOf(value);
+  const listed = typedKey !== '' && options.some(o => keyOf(o) === typedKey);
+  const isNew = !!newNote && !focused && value.trim() !== '' && !listed;
 
   const close = () => {
     setOpen(false);
@@ -63,9 +113,9 @@ export default function SuggestBox({ label, note, value, options, placeholder, m
   // Keep the name the arrow keys are on in view, and the list itself when it opens near the bottom.
   useEffect(() => {
     if (!showing) return;
-    const el = active >= 0 ? list.current?.children[active] : list.current;
+    const el = active >= 0 ? document.getElementById(`${id}-o${active}`) : list.current;
     (el as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' });
-  }, [showing, active]);
+  }, [showing, active, id]);
 
   // A click anywhere else closes the list.
   useEffect(() => {
@@ -126,6 +176,14 @@ export default function SuggestBox({ label, note, value, options, placeholder, m
           onClick={() => {
             if (!open) openList();
           }}
+          onFocus={() => setFocused(true)}
+          onBlur={() => {
+            setFocused(false);
+            // A name of the list typed another way ("nashik ", "Z.P. School") is kept the way the list spells it.
+            if (onPick || !typedKey) return;
+            const twin = options.find(o => keyOf(o) === typedKey);
+            if (twin !== undefined && twin !== value) onChange(twin);
+          }}
           onKeyDown={onKeyDown} />
         {options.length > 0 && (
           // Not a tab stop: the arrow keys open the list from the box itself.
@@ -145,6 +203,9 @@ export default function SuggestBox({ label, note, value, options, placeholder, m
         {showing && (
           <ul ref={list} id={listId} role="listbox" aria-label={`Names for ${label}`}
             className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 m-0 max-h-[272px] list-none overflow-y-auto overscroll-contain rounded-[14px] border-2 border-line bg-white p-1.5 font-normal shadow-[0_12px_28px_-8px_rgba(63,43,18,0.28)]">
+            {near.length > 0 && (
+              <li role="presentation" className="px-3 pb-1 pt-2 text-[14px] font-semibold leading-5 text-muted">Did you mean</li>
+            )}
             {shown.map((name, i) => {
               const chosen = same(name, value);
               return (
@@ -169,6 +230,7 @@ export default function SuggestBox({ label, note, value, options, placeholder, m
           </ul>
         )}
       </div>
+      {isNew && <NewNameNote>{newNote}</NewNameNote>}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { NO_DETAILS } from '../../lib/ignite';
 import { countPages, pagesOf } from '../../lib/pages';
 import EvaluatePage from '../../pages/EvaluatePage';
 import { ToastProvider } from '../Toast';
-import { getSession, updateSession } from './session';
+import { getSession, NEW_BATCH, updateSession } from './session';
 
 jest.mock('../../lib/pages', () => ({
   isSupported: (f: File) => /\.(pdf|jpe?g|png)$/i.test(f.name),
@@ -93,19 +93,20 @@ const choose = async (label: string) => {
   fireEvent.click(screen.getByRole('option', { name: label }));
 };
 
+/** Types a school that is not in the list into the school box and takes the highlighted "Add" row. */
 const addSchool = (name: string) => {
-  fireEvent.click(screen.getByRole('button', { name: 'New school' }));
-  fireEvent.change(screen.getByLabelText('New school'), { target: { value: name } });
-  fireEvent.click(screen.getByRole('button', { name: 'Add school' }));
+  fireEvent.change(screen.getByLabelText('School'), { target: { value: name } });
+  fireEvent.click(screen.getByRole('option', { name: /as a new school$/ }));
 };
 
 test('the box is the school: the list names each school and its block, and a submitted one cannot be taken', async () => {
   renderScreen();
   const box = await screen.findByLabelText('School');
   expect(screen.queryByLabelText('Batch')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'New batch' })).toBeNull();
-  expect(screen.getByText('Choose the school these sheets are from, or add it. More sheets can be added at any time.')).toBeInTheDocument();
-  expect(box).toHaveTextContent('Choose a school');
+  // No "New" buttons: a new school or state is typed into its own box.
+  expect(screen.queryByRole('button', { name: /^New/ })).toBeNull();
+  expect(screen.getByText('Choose the school these sheets are from, or type its name to add it. More sheets can be added at any time.')).toBeInTheDocument();
+  expect(box).toHaveAttribute('placeholder', 'Choose or type a school');
   fireEvent.click(box);
   expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual([
     'ZPPS Sunderpur · Malegaon (3 sheets)', 'Hill School · Dindori', 'Hill School · Yeola (submitted)',
@@ -170,7 +171,7 @@ test('the district and block typed narrow the list of schools; one with no place
   expect(screen.getByLabelText(/^Block/)).toHaveValue('Yeola');
   // The school chosen stays listed when the block is then corrected.
   fireEvent.change(screen.getByLabelText(/^Block/), { target: { value: 'Satana' } });
-  expect(screen.getByLabelText('School')).toHaveTextContent('Lotus Primary School');
+  expect(screen.getByLabelText('School')).toHaveValue('Lotus Primary School');
 });
 
 test('an older batch with no school typed is listed by its name', async () => {
@@ -188,9 +189,10 @@ test('a school added here makes a batch named after it, and the school is not as
   (api.upload as jest.Mock).mockImplementation(async (url: string, form: FormData) => [okSheet(String(form.get('source_name')))]);
   const { container } = renderScreen();
   await screen.findByLabelText('School');
-  addSchool('  ZPPS   Kesarwadi ');
-  expect(screen.getByLabelText('School')).toHaveTextContent('New: ZPPS Kesarwadi');
-  expect(screen.getByText('This school is added when checking starts.')).toBeInTheDocument();
+  await screen.findByText(/^Choose the school/);   // the schools have loaded
+  addSchool("  ZPPS   Kesarwadi ");
+  expect(screen.getByLabelText('School')).toHaveValue('ZPPS Kesarwadi');
+  expect(screen.getByText('New school: “ZPPS Kesarwadi” is added when checking starts.')).toBeInTheDocument();
   // The school is the one just added: the form has no second list of schools to fill in.
   expect(schoolsList()).toBeNull();
   expect(getSession().details.schools).toEqual(['ZPPS Kesarwadi']);
@@ -255,7 +257,9 @@ test('the file names say one school: it is offered as the school; two schools ar
   pick(first.container, [new File(['pdf'], 'Asha_G7_ZPPS Sunderpur_Malegaon.pdf'), new File(['pdf'], 'Ravi_G7_ZPPS Sunderpur_Malegaon.pdf')]);
   expect(await screen.findByText('The file names say: school ZPPS Sunderpur, block Malegaon, grade 7.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Use these' }));
-  expect(screen.getByLabelText('School')).toHaveTextContent('New: ZPPS Sunderpur');
+  // The school is already in the list for that block: it is taken from the list, not made again.
+  expect(screen.getByLabelText('School')).toHaveValue('ZPPS Sunderpur');
+  expect(getSession().batchId).toBe('b1');
   expect(screen.getByLabelText(/^Block/)).toHaveValue('Malegaon');
   expect(screen.getByLabelText('Grade')).toHaveValue('7');
   expect(getSession().details.schools).toEqual(['ZPPS Sunderpur']);
@@ -269,7 +273,93 @@ test('the file names say one school: it is offered as the school; two schools ar
   pick(second.container, [new File(['pdf'], 'Asha_G7_ZPPS Sunderpur_Malegaon.pdf'), new File(['pdf'], 'Ravi_G7_Hill School_Malegaon.pdf')]);
   expect(await screen.findByText('The file names say: block Malegaon, grade 7.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Use these' }));
-  expect(screen.getByLabelText('School')).toHaveTextContent('Choose a school');
+  expect(screen.getByLabelText('School')).toHaveValue('');
+});
+
+test('a school typed another way is the one listed; a near spelling is offered; leaving with a new name adds it', async () => {
+  renderScreen();
+  const box = await screen.findByLabelText('School');
+  await screen.findByText(/^Choose the school/);   // the schools have loaded
+  // One letter off: "Did you mean" offers the school, and the new name can still be added.
+  fireEvent.change(box, { target: { value: 'Hil School' } });
+  expect(screen.getByText('Did you mean')).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'Hill School · Dindori' })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'Add “Hil School” as a new school' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('option', { name: 'Hill School · Dindori' }));
+  expect(getSession().batchId).toBe('b2');
+
+  // Capitals, spaces and dots do not count: Enter takes the school of the list, spelt its way.
+  fireEvent.change(box, { target: { value: 'hill.  SCHOOL' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(box).toHaveValue('Hill School');
+  expect(getSession().batchId).toBe('b2');
+
+  // A new name, then leaving the box: it is the new school, said in a highlight under the box.
+  fireEvent.change(box, { target: { value: 'Mango School' } });
+  fireEvent.blur(box);
+  expect(getSession().batchId).toBe(NEW_BATCH);
+  expect(getSession().newBatchName).toBe('Mango School');
+  expect(screen.getByText('New school: “Mango School” is added when checking starts.')).toBeInTheDocument();
+
+  // Escape puts the chosen name back.
+  fireEvent.change(box, { target: { value: 'Something else' } });
+  fireEvent.keyDown(box, { key: 'Escape' });
+  expect(box).toHaveValue('Mango School');
+});
+
+test('a state is picked or typed in one box; a new one is saved only when "Add" is taken', async () => {
+  (api.post as jest.Mock).mockImplementation(async (url: string, body: { name: string }) =>
+    (url === '/api/states' ? { id: 's2', name: body.name, created_by: '', created_at: '' } : {}));
+  renderScreen();
+  await screen.findByLabelText('School');
+  const state = screen.getByLabelText('State');
+  expect(state).toHaveValue('Maharashtra');
+  // Leaving the box with a name not in the list does not save it: the chosen state comes back.
+  fireEvent.change(state, { target: { value: 'Goa' } });
+  fireEvent.blur(state);
+  expect(state).toHaveValue('Maharashtra');
+  expect(api.post).not.toHaveBeenCalled();
+
+  fireEvent.change(state, { target: { value: ' maharashtra' } });
+  expect(screen.queryByRole('option', { name: /as a new state$/ })).toBeNull();
+  fireEvent.change(state, { target: { value: '  Goa ' } });
+  fireEvent.click(screen.getByRole('option', { name: 'Add “Goa” as a new state' }));
+  expect(api.post).toHaveBeenCalledWith('/api/states', { name: 'Goa' });
+  expect(await screen.findByDisplayValue('Goa')).toBe(state);
+  expect(getSession().stateId).toBe('s2');
+});
+
+test('a district or block not in the list is said to be new; one spelt another way becomes the listed one', async () => {
+  (api.get as jest.Mock).mockImplementation(async (url: string) => {
+    if (url === '/api/tests') return [endline];
+    if (url === '/api/states') return [maharashtra];
+    if (url === '/api/places') {
+      return {
+        places: [{ state_id: 's1', district: 'Nashik', block: 'Deola', school: '', status: '' }], grades: [],
+        block_names: { devla: 'Deola' },
+      };
+    }
+    if (url === '/api/batches?test_id=t1&state_id=s1') return batchesOnServer;
+    return [];
+  });
+  renderScreen();
+  await screen.findByLabelText('School');
+  const district = screen.getByLabelText(/^District/);
+  const block = screen.getByLabelText(/^Block/);
+  fireEvent.change(district, { target: { value: 'nashik ' } });
+  fireEvent.blur(district);
+  expect(district).toHaveValue('Nashik');
+  expect(screen.queryByText(/^New district/)).toBeNull();
+
+  fireEvent.change(block, { target: { value: 'Devla' } });
+  fireEvent.blur(block);
+  expect(block).toHaveValue('Deola');
+  fireEvent.change(block, { target: { value: 'Satana' } });
+  fireEvent.blur(block);
+  expect(screen.getByText('New block: it is saved the way it is typed.')).toBeInTheDocument();
+  fireEvent.change(district, { target: { value: 'Pune' } });
+  fireEvent.blur(district);
+  expect(screen.getByText('New district: it is saved the way it is typed.')).toBeInTheDocument();
 });
 
 test('with IGNITE off the box is still the batch, listed by its name', async () => {

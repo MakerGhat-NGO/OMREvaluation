@@ -24,9 +24,18 @@ is read: **nothing is written to the database** and no script has to be run at g
 The Check page is one card, in this order: **Select the answer key for this school**, State, District, Block,
 School, Grade, Date of the test. The cluster and the list of schools are not asked for there (both stay on the
 results page). The **School** box lists the batches (`school · block (N sheets)`) of the district and block typed
-above it, and older ones with no place yet, plus **New school**. Picking an older school keeps the district and
-block typed above it. A school typed with New school joins the batch that already holds it when all of these
-are true:
+above it, and older ones with no place yet. Picking an older school keeps the district and block typed above it.
+
+There are no "New" buttons. State and School are each one box: pick from the list, or type. A name of the list
+typed another way (capitals, spaces, dots) is the listed one; a name one letter off (two in a long name) is
+offered under "Did you mean"; a name not in the list shows a highlighted last row, "Add … as a new state" or
+"… school". A new state is saved only when that row (or Enter) is taken; a new school is also taken on leaving
+the box, and a highlighted line under it says it is added when checking starts. District and Block keep their
+free typing: a name not in the list gets a highlighted line saying it is new, a name of the list spelt another
+way becomes the list's spelling when the box is left (Devla becomes Deola), and each list shows a name once
+however it was spelt before. With IGNITE off the page keeps its New buttons.
+
+A new school joins the batch that already holds it when all of these are true:
 
 - the same test and the same state,
 - the batch is not submitted,

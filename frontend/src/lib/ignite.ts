@@ -119,7 +119,22 @@ export function guessDetails(fileNames: string[]): Partial<BatchDetails> {
   return guess;
 }
 
-const unique = (values: string[]) => Array.from(new Set(values.filter(Boolean))).sort((a, b) => a.localeCompare(b));
+/** Each name once, however it was spelt ("nashik", "Nashik "): the spelling used most often, then the one with
+ *  a capital, stands for it. */
+function unique(values: string[]): string[] {
+  const seen = new Map<string, Map<string, number>>();
+  values.map(v => v.replace(/\s+/g, ' ').trim()).filter(Boolean).forEach(v => {
+    const key = v.toLowerCase();
+    const spellings = seen.get(key) || new Map<string, number>();
+    spellings.set(v, (spellings.get(v) || 0) + 1);
+    seen.set(key, spellings);
+  });
+  const capital = (s: string) => (s[0] !== s[0].toLowerCase() ? 1 : 0);
+  return Array.from(seen.values())
+    .map(spellings => Array.from(spellings.entries())
+      .sort(([a, n], [b, m]) => m - n || capital(b) - capital(a) || a.localeCompare(b))[0][0])
+    .sort((a, b) => a.localeCompare(b));
+}
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** Names to suggest for each detail, narrowed by what is typed so far: the blocks of the typed

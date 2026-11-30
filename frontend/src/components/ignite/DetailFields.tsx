@@ -2,10 +2,10 @@
 // the teacher. Each box suggests the names typed on earlier batches, so one school is spelt one way.
 import { FocusEvent, useState } from 'react';
 import { Places } from '../../lib/api';
-import { addSchool, BatchDetails, blockCompleted, schoolKey, suggestionsFor, todayInIndia } from '../../lib/ignite';
+import { addSchool, BatchDetails, blockCompleted, placeKey, schoolKey, suggestionsFor, todayInIndia } from '../../lib/ignite';
 import DayPicker from '../DayPicker';
 import { IconClose, IconPlus } from '../Icons';
-import SuggestBox from '../SuggestBox';
+import SuggestBox, { looseKey } from '../SuggestBox';
 import { Notice } from '../ui';
 
 /** The schools at this session: most tests are at a central place, with students from many schools
@@ -90,11 +90,17 @@ export default function DetailFields({ value, onChange, places, stateId, disable
   // there would make a second, squeezed column).
   const wide = oneColumn ? undefined : 'md:col-span-2';
   const note = needed ? '(needed)' : undefined;
+  // A name not in the list is said to be new, once the list has loaded (on the Check page only). Blocks are
+  // compared the way the dashboard spells them: Devla is Deola.
+  const names = places?.block_names;
+  const blockKey = (name: string) => looseKey(placeKey(name, names));
   const place = (
     <>
       <SuggestBox label="District" note={note} value={value.district} options={suggest.districts} placeholder="e.g. Nashik"
+        newNote={needed && places ? 'New district: it is saved the way it is typed.' : undefined}
         disabled={disabled} onChange={district => onChange({ district })} />
       <SuggestBox label="Block" note={note} value={value.block} options={suggest.blocks} placeholder="e.g. Malegaon"
+        newNote={needed && places ? 'New block: it is saved the way it is typed.' : undefined} keyOf={blockKey}
         disabled={disabled} onChange={block => onChange({ block })} />
     </>
   );

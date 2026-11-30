@@ -98,6 +98,17 @@ test('suggestions narrow with what is typed', () => {
   expect(suggestionsFor(null, 's1', NO_DETAILS)).toEqual({ districts: [], blocks: [], schools: [], grades: [] });
 });
 
+test('a name spelt several ways is suggested once, the way it is spelt most', () => {
+  const at = (district: string, block: string) => ({ state_id: 's1', district, block, school: '' });
+  const places: Places = {
+    places: [at('nashik', 'malegaon'), at('Nashik', 'Malegaon'), at('Nashik ', 'malegaon'), at('Sangli', 'Miraj')],
+    grades: [],
+  };
+  const s = suggestionsFor(places, 's1', NO_DETAILS);
+  expect(s.districts).toEqual(['Nashik', 'Sangli']);
+  expect(s.blocks).toEqual(['malegaon', 'Miraj']);
+});
+
 test('a batch is submitted only when every sheet is settled and it says where it is from', () => {
   expect(submitBlocker(batch({}), [])).toMatch(/no sheets/);
   const sheets = [sheet({}), sheet({ id: 'c', needs_review: true }), sheet({ id: 'e', status: 'error' }),

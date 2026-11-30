@@ -12,13 +12,14 @@ import {
   updateSession, useSession,
 } from '../components/evaluate/session';
 import DetailFields from '../components/ignite/DetailFields';
+import PickBox from '../components/PickBox';
 import SelectBox from '../components/SelectBox';
 import EvaluateSkeleton from '../components/skeletons/EvaluateSkeleton';
 import { EmptyState, Notice } from '../components/ui';
 import { api, Batch, Me, Places, State, Test } from '../lib/api';
 import { driveOf } from '../lib/drive';
 import { capitalise, plural } from '../lib/format';
-import { atPlace, BatchDetails, batchLabel, detailsOf, fillBlanks, guessDetails, igniteOn } from '../lib/ignite';
+import { atPlace, BatchDetails, batchLabel, batchTitle, detailsOf, fillBlanks, guessDetails, igniteOn, schoolKey } from '../lib/ignite';
 
 const scrollBehavior = (): ScrollBehavior =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -233,7 +234,13 @@ export default function EvaluatePage({ me }: { me: Me }) {
     fromNames.grade && `grade ${fromNames.grade}`,
   ].filter(Boolean).join(', ');
   const useFromNames = () => {
-    if (nameSchool) setNewBatch(nameSchool);
+    // A school already listed (spelt any way) is taken from the list; another is new.
+    const listedSchool = nameSchool
+      ? (batches || []).find(b => !b.submitted_at && schoolKey(batchTitle(b, true)) === schoolKey(nameSchool)
+        && atPlace(b, { ...details, ...fromNames }, places?.block_names))
+      : undefined;
+    if (listedSchool) setBatchId(listedSchool.id);
+    else if (nameSchool) setNewBatch(nameSchool);
     setDetails(fromNames);
   };
 
@@ -318,12 +325,13 @@ export default function EvaluatePage({ me }: { me: Me }) {
     : batchList;
   const placeTyped = [details.block.trim(), details.district.trim()].filter(Boolean).join(', ');
   // IGNITE: a batch is one school's, so the box is the school and says so.
-  let batchHint = ignite ? 'Choose the school these sheets are from, or add it. More sheets can be added at any time.'
+  let batchHint = ignite ? 'Choose the school these sheets are from, or type its name to add it. More sheets can be added at any time.'
     : 'The sheets go into this batch. More can be added to it at any time.';
   if (ignite && placeTyped && shownBatches.length < batchList.length) batchHint += ` Only schools of ${placeTyped} are listed.`;
   if (!stateId) batchHint = 'Choose a state first.';
   else if (batches === null) batchHint = ignite ? 'Loading schools…' : 'Loading batches…';
-  else if (batchId === NEW_BATCH) batchHint = ignite ? 'This school is added when checking starts.' : 'This batch is made when checking starts.';
+  // IGNITE: the highlighted line under the box says it.
+  else if (batchId === NEW_BATCH) batchHint = ignite ? '' : 'This batch is made when checking starts.';
   else if (chosenBatch && chosenBatch.sheet_count > 0) {
     batchHint = ignite
       ? `${plural(chosenBatch.sheet_count, 'sheet')} from this school so far. These sheets are added to them.`
@@ -369,7 +377,21 @@ export default function EvaluatePage({ me }: { me: Me }) {
 
             <div className="field min-w-0">
               <label htmlFor="state-choice">State</label>
-              {adding === 'state' ? (
+              {ignite ? (
+                // IGNITE: one box to pick a state or type a new one; a new state is saved when "Add" is taken.
+                <>
+                  <PickBox id="state-choice" value={stateId} noun="state" disabled={locked || savingState}
+                    placeholder={stateList.length === 0 ? 'Type the state, e.g. Maharashtra' : 'Choose or type a state'}
+                    options={stateList.map(s => ({ value: s.id, name: s.name }))}
+                    onPick={id => {
+                      setAddError('');
+                      setStateId(id);
+                    }}
+                    onNew={addState} />
+                  {savingState && <p className="hint font-normal">Adding the state…</p>}
+                  {addError && <p className="m-0 text-[15px] leading-[22px] text-danger">{addError}</p>}
+                </>
+              ) : adding === 'state' ? (
                 <NewNameForm id="new-state-name" label="New state" placeholder="e.g. Maharashtra" addText="Add state"
                   saving={savingState} error={addError} onAdd={addState} onCancel={closeNameBox} />
               ) : (
@@ -382,7 +404,7 @@ export default function EvaluatePage({ me }: { me: Me }) {
                   </button>
                 </div>
               )}
-              {stateList.length === 0 && adding !== 'state' && (
+              {!ignite && stateList.length === 0 && adding !== 'state' && (
                 <p className="hint font-normal">No states yet: add the state the sheets are from.</p>
               )}
             </div>
@@ -395,7 +417,21 @@ export default function EvaluatePage({ me }: { me: Me }) {
 
             <div className="field min-w-0">
               <label htmlFor="batch-choice">{ignite ? 'School' : 'Batch'}</label>
-              {adding === 'batch' ? (
+              {ignite ? (
+                // IGNITE: one box to pick a school or type a new one. A new school is made when checking starts.
+                <PickBox id="batch-choice" noun="school" keyOf={schoolKey} newOnLeave disabled={locked || !stateId}
+                  value={batchId === NEW_BATCH ? '' : batchId} newName={batchId === NEW_BATCH ? newBatchName : ''}
+                  placeholder={!stateId ? 'Choose a state first' : 'Choose or type a school'}
+                  options={shownBatches.map(b => ({
+                    value: b.id,
+                    name: batchTitle(b, true),
+                    label: `${batchLabel(b)}${b.submitted_at ? ' (submitted)' : b.sheet_count > 0 ? ` (${plural(b.sheet_count, 'sheet')})` : ''}`,
+                    // A submitted batch is with the admin: no sheets are added to it.
+                    disabled: !!b.submitted_at,
+                  }))}
+                  newNote={batchId === NEW_BATCH ? `New school: “${newBatchName}” is added when checking starts.` : undefined}
+                  onPick={setBatchId} onNew={addBatch} />
+              ) : adding === 'batch' ? (
                 <NewNameForm id="new-batch-name" label={ignite ? 'New school' : 'New batch'}
                   placeholder={ignite ? 'e.g. ZPPS Sunderpur' : 'e.g. ZP Mahalpatane, Grade 7'}
                   addText={ignite ? 'Add school' : 'Use this name'} saving={false} error="" onAdd={addBatch}
@@ -423,7 +459,7 @@ export default function EvaluatePage({ me }: { me: Me }) {
                   </button>
                 </div>
               )}
-              <p className="hint font-normal">{batchHint}</p>
+              {batchHint && <p className="hint font-normal">{batchHint}</p>}
             </div>
 
             {/* IGNITE: then the grade and the day of the test, in the same card. The school is the one chosen above
