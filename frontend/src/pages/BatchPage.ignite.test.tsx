@@ -151,6 +151,9 @@ test('a flagged sheet is corrected, rescored and marked as checked, then the bat
   expect(screen.queryByRole('button', { name: 'Correct this sheet' })).toBeNull();
   expect(screen.getByText('This batch was submitted. An admin can open it again.')).toBeInTheDocument();
   expect(screen.queryByLabelText(/Hands-on score of/)).toBeNull();
+  // The fellow can still download the results after submitting: the Excel button and the CSV link stay.
+  expect(screen.getByRole('link', { name: /Download for Google Sheets/ })).toHaveAttribute('href', '/api/batches/b1/results.xlsx');
+  expect(screen.getByRole('link', { name: 'CSV file instead' })).toHaveAttribute('href', '/api/batches/b1/results.csv');
 });
 
 test('the steps say what is left to do, in order, and what holds Submit back', async () => {

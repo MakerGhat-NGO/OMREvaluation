@@ -412,6 +412,10 @@ def test_a_batch_is_submitted_only_when_every_sheet_is_settled(client, teacher):
     r = client.post(f"/api/batches/{b['id']}/sheets", headers=teacher, content_type="multipart/form-data",
                     data={"file": (blank_page(), "late.jpg")})
     assert r.status_code == 400 and "submitted" in r.json["error"]
+    # The fellow can still download the results after submitting: the Excel and the CSV stay open to them.
+    xlsx = client.get(f"/api/batches/{b['id']}/results.xlsx", headers=teacher)
+    assert xlsx.status_code == 200 and xlsx.mimetype.endswith("spreadsheetml.sheet")
+    assert client.get(f"/api/batches/{b['id']}/results.csv", headers=teacher).status_code == 200
     # The admin still can, and can send it back.
     assert patch_sheet(client, flagged, ADMIN, answers={"q1": "A"}).status_code == 200
     assert client.post(f"/api/batches/{b['id']}/reopen", headers=teacher).status_code == 403
