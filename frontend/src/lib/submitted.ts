@@ -35,6 +35,14 @@ export interface SubmittedRow {
   missing: string[];
   /** How many other rows may be this same student. */
   duplicate: number;
+  /** True for a student of the old master sheet (up to 3 November): read-only, with no picture of the sheet and no marks. */
+  old: boolean;
+  /** For an old student the sheet's "Data Source", such as "Upto 17 Sept"; '' for one from the app. */
+  source: string;
+  /** The score the old sheet saved itself (the score shown is its manual one, which can differ); null for a student from the app. */
+  saved_score: number | null;
+  /** What the old sheet itself said where the page shows it tidied: date, gender, hands_on, state, block. */
+  said: Record<string, string>;
 }
 
 export interface StudentsPage { rows: SubmittedRow[]; total: number; offset: number; limit: number; questions: number; }
@@ -60,6 +68,25 @@ export interface SubmittedTotals {
   girls_on_papers: number; boys_on_papers: number; with_activity: number;
   average_percent: number | null; average_combined: number | null;
   changed: number; duplicates: number; missing: number;
+  /** How many of the students are from the app's batches and how many from the old master sheet. */
+  from_app: number; from_old: number;
+}
+
+/** What the loaded old master sheet is, and what loading it found. */
+export interface OldSheet {
+  file: string; at: string | null; by: string;
+  students: number;
+  /** The sheet's "Data Source" labels and how many students each has. */
+  sources: Record<string, number>;
+  with_answers: number; with_skills: number;
+  /** Students that were on the answers tab only (the list had no row for them). */
+  from_answers_tab: number;
+  /** Did the sheet's date cells have day and month the wrong way round (and was that undone)? */
+  swapped_sheet: boolean;
+  dates: { given: number; placed: number; swapped: number; year_fixed: number; unplaced: number; none: number };
+  scores: { differ: number; only_manual: number; only_saved: number; none: number };
+  no_grade: number; no_gender: number; no_school: number;
+  tabs: { list: string; answers: string };
 }
 
 export interface SubmittedOptions {
@@ -75,17 +102,29 @@ export interface SubmittedOverview {
   sessions: SubmittedSession[]; totals: SubmittedTotals; options: SubmittedOptions;
   /** Sheets left out of the results, for the "Left out" filter. */
   left_out: number;
+  /** The old master sheet, when one is loaded; null when none is. */
+  old: OldSheet | null;
 }
 
 /** The things the page can filter by. flag lists switches that must all hold. */
 export interface Filters {
   district: string; block: string; fellow: string; grade: string; school: string; from: string; to: string; q: string;
-  session: string; flag: string[];
+  session: string;
+  /** Where the students come from: '' for everywhere, 'app' for the fellows' batches, 'old' for the old master sheet. */
+  source: string;
+  flag: string[];
 }
 
 export const NO_FILTERS: Filters = {
-  district: '', block: '', fellow: '', grade: '', school: '', from: '', to: '', q: '', session: '', flag: [],
+  district: '', block: '', fellow: '', grade: '', school: '', from: '', to: '', q: '', session: '', source: '', flag: [],
 };
+
+/** The choices of "Where from", as the server knows them. */
+export const SOURCES: { value: string; label: string }[] = [
+  { value: '', label: 'Everywhere' },
+  { value: 'app', label: 'From the app' },
+  { value: 'old', label: 'Old sheet' },
+];
 
 /** The switches, in the order they show: the name the server knows, what the page calls it. */
 export const FLAGS: { value: string; label: string }[] = [
@@ -97,7 +136,7 @@ export const FLAGS: { value: string; label: string }[] = [
 ];
 
 /** The filters that are one piece of text each (the switches are in flag). */
-export const TEXT_KEYS = ['district', 'block', 'fellow', 'grade', 'school', 'from', 'to', 'q', 'session'] as const;
+export const TEXT_KEYS = ['district', 'block', 'fellow', 'grade', 'school', 'from', 'to', 'q', 'session', 'source'] as const;
 
 export function filtersFromParams(params: URLSearchParams): Filters {
   const found: Filters = { ...NO_FILTERS, flag: (params.get('flag') || '').split(',').filter(f => FLAGS.some(x => x.value === f)) };
@@ -138,6 +177,12 @@ export function wasText(row: Pick<SubmittedRow, 'changed' | 'was'>, field: strin
   if (!wasChanged(row, field)) return '';
   const before = row.was[field];
   return `First reading: ${before == null || before === '' ? 'empty' : String(before)}`;
+}
+
+/** "The sheet said: Make" for a box of an old student that the page shows tidied; '' when there is nothing to say. */
+export function saidText(row: Pick<SubmittedRow, 'said'>, field: string): string {
+  const said = row.said?.[field];
+  return said ? `The sheet said: ${said}` : '';
 }
 
 /** "gender and school": the boxes a student is missing, in words. */

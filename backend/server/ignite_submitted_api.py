@@ -1,7 +1,8 @@
 """The IGNITE admin "Data" page: every submitted batch as a table of students, and the same rows to
 download in the master sheet's columns. Admins only; every route answers 404 unless IGNITE_ENABLED is set.
-Nothing here changes anything: a correction is made on the batch's own page (an admin can edit a submitted
-batch there) and shows here at once."""
+The table does not change anything: a correction is made on the batch's own page (an admin can edit a submitted
+batch there) and shows here at once. The one thing an admin does here is load the team's old master sheet
+(the students up to 3 November, see ignite_old.py), which then shows in the table too, before the new ones."""
 from __future__ import annotations
 
 import csv
@@ -9,12 +10,13 @@ import io
 import re
 from datetime import date, datetime
 
-from flask import Response, jsonify, request
+from flask import Response, abort, g, jsonify, request
 from sqlalchemy.orm import selectinload
 
 from .api import api, db
 from .auth import require_admin
 from .ignite_api import ignite_only
+from .ignite_old import OldSheetError, build_old_rows, old_summary, read_master, remove_old_rows, replace_old_rows
 from .ignite_submitted import build_rows, export_table, filter_rows, options_of, public, sessions_of, totals_of
 from .models import Batch, User, real_name
 
@@ -23,13 +25,13 @@ MOST_PER_PAGE = 500
 
 
 def _everything():
-    """The submitted batches, their students as rows in the master's order, and the names of the
-    people who checked them."""
+    """The submitted batches, and their students as rows in the master's order, after the students of the
+    old master sheet when one is loaded."""
     batches = (db().query(Batch).filter(Batch.submitted_at.isnot(None))
                .options(selectinload(Batch.sheets), selectinload(Batch.test), selectinload(Batch.state))
                .order_by(Batch.created_at).all())
     names = {u.email: real_name(u.name) for u in db().query(User).all()}
-    return batches, build_rows(batches, names)
+    return batches, build_rows(batches, names, build_old_rows(db(), names))
 
 
 @api.get("/ignite/submitted/sessions")
@@ -42,7 +44,8 @@ def submitted_sessions():
     found = filter_rows(rows, request.args)
     sessions = sessions_of(found, batches)
     return jsonify({"sessions": sessions, "totals": totals_of(found, sessions), "options": options_of(
-        [r for r in rows if not r["left_out"]]), "left_out": sum(1 for r in rows if r["left_out"])})
+        [r for r in rows if not r["left_out"]]), "left_out": sum(1 for r in rows if r["left_out"]),
+        "old": old_summary(db())})
 
 
 @api.get("/ignite/submitted/students")
@@ -61,6 +64,36 @@ def submitted_students():
     page = found[offset:offset + limit]
     return jsonify({"rows": [public(r, offset + i + 1) for i, r in enumerate(page)], "total": len(found),
                     "offset": offset, "limit": limit, "questions": max((len(r["answers"]) for r in found), default=0)})
+
+
+@api.post("/ignite/submitted/old")
+@require_admin
+@ignite_only
+def load_old_sheet():
+    """Loads the old master sheet from its Excel file, in place of any earlier load: its students show in
+    the table from now on. Answers with what was found (the same as the "old" part of the sessions answer)."""
+    f = request.files.get("file") or abort(400, "choose the master sheet's Excel file")
+    try:
+        parsed = read_master(io.BytesIO(f.read()))
+    except OldSheetError as e:
+        abort(400, str(e))
+    except Exception:
+        abort(400, "that file could not be read. Save the master sheet as Excel (.xlsx) and choose that file.")
+    if not parsed["rows"]:
+        abort(400, "that file has no students in it")
+    summary = replace_old_rows(db(), parsed, f.filename or "", g.user.email)
+    db().commit()
+    return jsonify(summary)
+
+
+@api.delete("/ignite/submitted/old")
+@require_admin
+@ignite_only
+def remove_old_sheet():
+    """Takes the old master sheet's students out of the table again (the file it came from is untouched)."""
+    remove_old_rows(db())
+    db().commit()
+    return "", 204
 
 
 # What a spreadsheet would run as a formula: a cell that starts with one of these gets a quote first.

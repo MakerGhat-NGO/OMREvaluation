@@ -386,6 +386,60 @@ class IgniteSnapshot(Base):
                 "note": self.note, "restored_from": self.restored_from or ""}
 
 
+# ---- IGNITE: the team's old master sheet (the students up to 3 November) --------------------------
+# Loaded once by an admin from the sheet's Excel file, shown in the admin Data page next to the students
+# the fellows submit, and kept read-only. Unlike the tables above these hold names, so they are for
+# admins only, like the rows built from scans. Every sheet text is Unicode; the JSON columns are
+# written ASCII-only (json.dumps' default), because a Text column is not Unicode on SQL Server.
+
+class IgniteOldRow(Base):
+    """One student of the old master sheet, as the sheet had them, with the spelling tidied."""
+    __tablename__ = "ignite_old_rows"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    position: Mapped[int] = mapped_column(Integer, default=0, index=True)         # the sheet's own order
+    source: Mapped[str] = mapped_column(Unicode(100), default="")                 # its "Data Source", e.g. "Upto 17 Sept"
+    state: Mapped[str] = mapped_column(Unicode(200), default="")
+    district: Mapped[str] = mapped_column(Unicode(200), default="")
+    block: Mapped[str] = mapped_column(Unicode(200), default="")
+    cluster: Mapped[str] = mapped_column(Unicode(200), default="")
+    fellow: Mapped[str] = mapped_column(Unicode(200), default="")
+    school: Mapped[str] = mapped_column(Unicode(300), default="")
+    student: Mapped[str] = mapped_column(Unicode(200), default="")
+    gender: Mapped[str] = mapped_column(String(10), default="")                   # Male | Female | ""
+    grade: Mapped[str] = mapped_column(Unicode(50), default="")
+    assessed_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    hands_on: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)          # the one shown: the manual score, else the saved one
+    saved_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)    # the sheet's own "Assessment Score"
+    answers_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)      # ["A", "", "BD", ...], q1 first
+    skills_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)       # {"Skill": 0.75}
+    scan: Mapped[str] = mapped_column(Unicode(300), default="")                   # the sheet's "Source_File"
+    said_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)         # what the sheet itself said where it was tidied
+
+    @property
+    def answers(self) -> List[str]:
+        return json.loads(self.answers_json or "[]")
+
+    @property
+    def skills(self) -> Dict[str, float]:
+        return json.loads(self.skills_json or "{}")
+
+    @property
+    def said(self) -> Dict[str, str]:
+        return json.loads(self.said_json or "{}")
+
+
+class IgniteOldImport(Base):
+    """The file the old rows came from, when, by whom, and what the import found. At most one row:
+    loading another file replaces the rows and this."""
+    __tablename__ = "ignite_old_imports"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    imported_by: Mapped[str] = mapped_column(String(320), default="")
+    file_name: Mapped[str] = mapped_column(Unicode(255), default="")
+    summary_json: Mapped[str] = mapped_column(Text, default="{}")
+
+
 def make_session_factory(database_url: str):
     """Engine plus a scoped session. Azure SQL via pyodbc gets the retry settings serverless needs."""
     kwargs = {"pool_pre_ping": True, "future": True}

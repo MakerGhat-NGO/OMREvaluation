@@ -3,12 +3,14 @@
 // students (one row for each student, in the master's own column order, with the answers a click away).
 // A box a fellow corrected after the scan is marked and says what the scan first read; students who may be
 // on the list twice are marked. The table only shows: a change is made on the batch's own page, one click
-// from each row, and the download has the master's columns.
+// from each row, and the download has the master's columns. Once an admin has loaded the team's old master sheet
+// (the students up to 3 November) they are in the table too, first, marked "Old sheet", with no sheet to open.
 import classNames from 'classnames';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import DayPicker from '../components/DayPicker';
 import { IconDownload, IconRefresh } from '../components/Icons';
+import OldSheetCard from '../components/ignite/OldSheetCard';
 import SelectBox, { Choice } from '../components/SelectBox';
 import SubmittedSkeleton from '../components/skeletons/SubmittedSkeleton';
 import { Chip, EmptyState, LiveCount, Notice } from '../components/ui';
@@ -16,8 +18,8 @@ import { api } from '../lib/api';
 import { fmtScore, friendlyDate, plural } from '../lib/format';
 import { dayText, schoolsText, todayInIndia } from '../lib/ignite';
 import {
-  filterCount, filtersFromParams, FLAGS, missingText, percentText, problemText, queryOf, StudentsPage, SubmittedOverview,
-  SubmittedRow, SubmittedSession, SubmittedTotals, TEXT_KEYS, wasChanged, wasText,
+  filterCount, filtersFromParams, FLAGS, missingText, percentText, problemText, queryOf, saidText, SOURCES, StudentsPage,
+  SubmittedOverview, SubmittedRow, SubmittedSession, SubmittedTotals, TEXT_KEYS, wasChanged, wasText,
 } from '../lib/submitted';
 
 const PAGE = 100;
@@ -43,7 +45,8 @@ function Strip({ totals }: { totals: SubmittedTotals }) {
   return (
     <section aria-label="In numbers" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
       <Stat label="Sessions" value={String(totals.sessions)} />
-      <Stat label="Students" value={String(totals.students)} note={`${totals.girls_on_papers} girls, ${totals.boys_on_papers} boys on the papers`} />
+      <Stat label="Students" value={String(totals.students)}
+        note={`${totals.girls_on_papers} girls, ${totals.boys_on_papers} boys on the papers${totals.from_old ? `, ${totals.from_old} from the old sheet` : ''}`} />
       <Stat label="Students who came" value={totals.came ? String(totals.came) : '–'} note="as the fellows typed it" />
       <Stat label="Girls" value={percentText(totals.girls_percent)} note="of the students who came" />
       <Stat label="Average" value={percentText(totals.average_percent)} note="the test alone" />
@@ -56,6 +59,9 @@ function Strip({ totals }: { totals: SubmittedTotals }) {
 function Checks({ row }: { row: SubmittedRow }) {
   return (
     <span className="flex flex-wrap gap-1.5">
+      {row.old && (
+        <span className="pill tone-neutral py-0.5 text-[13px]" title={`From the old master sheet${row.source ? `, "${row.source}"` : ''}`}>Old sheet</span>
+      )}
       {row.changed.length > 0 && (
         <span className="pill tone-check py-0.5 text-[13px]" title={`Corrected after the scan: ${row.changed.join(', ')}`}>Changed</span>
       )}
@@ -73,22 +79,28 @@ function Checks({ row }: { row: SubmittedRow }) {
 function Box({ row, field, children, className }: { row: SubmittedRow; field: string; children: React.ReactNode; className?: string }) {
   const changed = wasChanged(row, field);
   return (
-    <td className={classNames(TD, changed && 'bg-sun-wash', className)} title={wasText(row, field) || undefined}>
+    <td className={classNames(TD, changed && 'bg-sun-wash', className)} title={wasText(row, field) || saidText(row, field) || undefined}>
       {children}
       {changed && <span className="sr-only">, corrected. {wasText(row, field)}</span>}
     </td>
   );
 }
 
+/** Did the old sheet save a score that is not the one shown? */
+const savedDiffers = (row: SubmittedRow) => row.old && row.saved_score != null && row.score != null && row.saved_score !== row.score;
+
 function StudentRow({ row, showAnswers, questions }: { row: SubmittedRow; showAnswers: boolean; questions: number }) {
   return (
     <tr className={classNames('hover:bg-ivory/60', row.left_out && 'opacity-60')}>
       <td className={classNames(TD, 'text-muted')}>{row.n}</td>
-      <td className={TD}>{row.state}</td>
+      <td className={TD} title={saidText(row, 'state') || undefined}>{row.state}</td>
       <td className={TD}>{row.district}</td>
-      <td className={TD}>{row.block}</td>
+      <td className={TD} title={saidText(row, 'block') || undefined}>{row.block}</td>
       <td className={TD}>{row.cluster}</td>
-      <td className={TD}>{dayText(row.assessed_on)}</td>
+      <td className={TD} title={saidText(row, 'date') || undefined}>
+        {dayText(row.assessed_on) || (row.said.date ? <span className="text-muted">–</span> : '')}
+        {row.said.date && <span className="sr-only">. {saidText(row, 'date')}</span>}
+      </td>
       <td className={TD}>{row.fellow}</td>
       <Box row={row} field="school" className="max-w-[240px] whitespace-normal">{row.school || <span className="text-muted">–</span>}</Box>
       <Box row={row} field="student" className="max-w-[220px] whitespace-normal font-semibold text-heading">
@@ -99,7 +111,10 @@ function StudentRow({ row, showAnswers, questions }: { row: SubmittedRow; showAn
       <Box row={row} field="hands_on">
         {row.hands_on == null ? <span className="text-muted">–</span> : `${fmtScore(row.hands_on)}${row.hands_on_max ? ` / ${fmtScore(row.hands_on_max)}` : ''}`}
       </Box>
-      <td className={TD}>{row.score == null ? '–' : `${fmtScore(row.score)} / ${fmtScore(row.max_score)}`}</td>
+      <td className={TD} title={savedDiffers(row) ? `The old sheet also saved a score of ${fmtScore(row.saved_score)}` : undefined}>
+        {row.score == null ? '–' : `${fmtScore(row.score)} / ${fmtScore(row.max_score)}`}
+        {savedDiffers(row) && <><span aria-hidden="true"> *</span><span className="sr-only">. The old sheet also saved a score of {fmtScore(row.saved_score)}</span></>}
+      </td>
       <td className={TD}>{percentText(row.percent)}</td>
       <td className={TD}>{percentText(row.combined)}</td>
       {showAnswers && Array.from({ length: questions }, (_, i) => {
@@ -107,7 +122,8 @@ function StudentRow({ row, showAnswers, questions }: { row: SubmittedRow; showAn
         const field = `q${i + 1}`;
         const changed = wasChanged(row, field);
         let tone = 'text-muted';
-        if (letter) tone = row.marks[i] ? 'bg-leaf-wash text-leaf-ink' : 'text-danger';
+        // The old sheet has no answer key to mark them by: its letters are shown as they are.
+        if (letter) tone = row.old ? 'text-heading' : row.marks[i] ? 'bg-leaf-wash text-leaf-ink' : 'text-danger';
         return (
           <td key={field} title={wasText(row, field) || undefined}
             className={classNames('border-b border-line/60 px-1.5 py-2 text-center align-top font-semibold', tone, changed && 'ring-2 ring-inset ring-sun')}>
@@ -118,9 +134,13 @@ function StudentRow({ row, showAnswers, questions }: { row: SubmittedRow; showAn
       })}
       <td className={TD}><Checks row={row} /></td>
       <td className={TD}>
-        <Link className="link" to={`/batches/${row.batch_id}?sheet=${row.sheet_id}`}>
-          Open<span className="sr-only"> the sheet of {row.student || 'this student'}</span>
-        </Link>
+        {row.old ? (
+          <span className="text-muted" title="The old sheet has no scan to open">–</span>
+        ) : (
+          <Link className="link" to={`/batches/${row.batch_id}?sheet=${row.sheet_id}`}>
+            Open<span className="sr-only"> the sheet of {row.student || 'this student'}</span>
+          </Link>
+        )}
       </td>
     </tr>
   );
@@ -128,7 +148,7 @@ function StudentRow({ row, showAnswers, questions }: { row: SubmittedRow; showAn
 
 function StudentsTable({ page, showAnswers }: { page: StudentsPage; showAnswers: boolean }) {
   return (
-    <div className="max-h-[72vh] overflow-auto rounded-2xl border border-line bg-white">
+    <div className="relative max-h-[72vh] overflow-auto rounded-2xl border border-line bg-white">
       <table className="w-full border-separate border-spacing-0 text-[14px] leading-5">
         <caption className="sr-only">The students of the submitted sessions, in the order of the master sheet</caption>
         <thead>
@@ -153,7 +173,7 @@ function SessionsTable({ sessions, onStudents }: { sessions: SubmittedSession[];
   const heads = ['Date', 'District', 'Block', 'Schools', 'Grade', 'Fellow', 'Papers', 'Came', 'Girls came', 'On the papers',
     'Average', 'Checks', 'Submitted'];
   return (
-    <div className="max-h-[72vh] overflow-auto rounded-2xl border border-line bg-white">
+    <div className="relative max-h-[72vh] overflow-auto rounded-2xl border border-line bg-white">
       <table className="w-full border-separate border-spacing-0 text-[14px] leading-5">
         <caption className="sr-only">The submitted sessions</caption>
         <thead>
@@ -273,6 +293,18 @@ export default function SubmittedPage() {
     }, { replace: true });
   }, [setParams]);
 
+  const reload = useCallback(() => {
+    setLoadError('');
+    loadSessions();
+    if (view === 'students') loadStudents();
+  }, [loadSessions, loadStudents, view]);
+
+  // After the old sheet is loaded or removed: back to the first page, off the "Old sheet" choice when it is gone.
+  const oldChanged = useCallback((removed: boolean) => {
+    change(removed && filters.source === 'old' ? { source: null } : {});
+    reload();
+  }, [change, filters.source, reload]);
+
   // The search box types freely; the page asks the server a moment after the typing stops.
   const [search, setSearch] = useState(filters.q);
   useEffect(() => setSearch(filters.q), [filters.q]);
@@ -317,7 +349,7 @@ export default function SubmittedPage() {
           <Notice tone="error" className="w-full">
             {overview ? 'The data could not be refreshed, so it may be out of date.' : 'The data could not be loaded.'} {loadError}
           </Notice>
-          <button type="button" className="btn btn-secondary" onClick={() => { setLoadError(''); loadSessions(); if (view === 'students') loadStudents(); }}>
+          <button type="button" className="btn btn-secondary" onClick={reload}>
             <IconRefresh /> Try again
           </button>
         </div>
@@ -327,8 +359,17 @@ export default function SubmittedPage() {
         !loadError && <SubmittedSkeleton />
       ) : (
         <>
+          <OldSheetCard old={overview.old} onChanged={oldChanged} />
+
           <section aria-label="Filters" className="card flex flex-col gap-4">
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {(overview.old || filters.source) && (
+                <div className="field min-w-0">
+                  <span>Where from</span>
+                  <SelectBox aria-label="Where from" value={filters.source} options={SOURCES}
+                    onChange={source => change({ source: source || null })} />
+                </div>
+              )}
               <div className="field min-w-0">
                 <span>District</span>
                 <SelectBox aria-label="District" value={filters.district}
@@ -419,7 +460,12 @@ export default function SubmittedPage() {
 
           <div className={classNames('flex flex-col gap-3 transition-opacity', busy && 'opacity-60')} aria-busy={busy}>
             {view === 'sessions' ? (
-              overview.sessions.length === 0 ? (
+              overview.sessions.length === 0 && filters.source === 'old' ? (
+                <EmptyState title="The old sheet has no sessions"
+                  action={<button type="button" className="btn btn-secondary" onClick={() => change({ view: 'students' })}>Show its students</button>}>
+                  It was kept by hand, so its students are not grouped into sessions.
+                </EmptyState>
+              ) : overview.sessions.length === 0 ? (
                 <EmptyState title={filterCount(filters) ? 'No session matches' : 'Nothing submitted yet'}
                   action={filterCount(filters) ? <button type="button" className="btn btn-secondary" onClick={clear}>Clear the filters</button> : undefined}>
                   {filterCount(filters) ? 'Change or clear a filter to see more.' : 'A batch shows here once a teacher submits it.'}

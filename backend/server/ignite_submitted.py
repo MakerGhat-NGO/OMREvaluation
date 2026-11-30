@@ -25,7 +25,8 @@ AFTER_QUESTIONS = ["Total Score", "Percentage"]
 # The six skills of the master, in the order of its columns.
 SKILLS = ["Logical & Computational Thinking", "Programming & Debugging", "Scientific Reasoning & Application",
           "Mechanical & Spatial Reasoning", "Data & Experimental Reasoning", "Engineering Design & Innovation"]
-EXTRA_HEADER = ["Percentage with activity", "Changed after the scan", "Possible duplicate", "Session", "Scan file"]
+EXTRA_HEADER = ["Percentage with activity", "Changed after the scan", "Possible duplicate", "Session", "Scan file",
+                "Where from", "Saved score in the old sheet"]
 
 # What a person types after the scan, not something the scan read: filling an empty box is not a
 # correction, replacing a value is.
@@ -62,9 +63,11 @@ def _corrections(sheet):
     return changed, was
 
 
-def build_rows(batches, names: Dict[str, str]) -> List[dict]:
+def build_rows(batches, names: Dict[str, str], old_rows=()) -> List[dict]:
     """One row for each student (each sheet that was read) of the batches, in the order of the master:
     by day, district, block and batch. A sheet left out is there too, marked, so a filter can show it.
+    old_rows are the students of the old master sheet (ignite_old.build_old_rows): they come first, in the
+    sheet's own order, and are checked for duplicates together with the rest.
     Keys that start with an underscore are for filtering and are not sent to the page."""
     rows: List[dict] = []
     for b in batches:
@@ -105,25 +108,30 @@ def build_rows(batches, names: Dict[str, str]) -> List[dict]:
                 "left_out": bool(s.left_out), "by_hand": bool(s.entered_by_hand), "checked": bool(s.confirmed_by),
                 "changed": changed, "was": {FIELD_OF.get(w, w): v for w, v in was.items()},
                 "missing": [what for what, value in (("gender", gender), ("school", school), ("grade", grade)) if not value],
-                "duplicate": 0,
-                "_order": (b.assessed_on.isoformat() if b.assessed_on else "9999", key(b.district), key(b.block),
+                "duplicate": 0, "old": False, "source": "", "saved_score": None, "said": {},
+                "_order": ("1", b.assessed_on.isoformat() if b.assessed_on else "9999", key(b.district), key(b.block),
                            b.created_at.isoformat() if b.created_at else "", b.id, s.source_name, s.page_no),
-                "_dup": (school_key(name), school_key(school), grade) if name else None,
+                "_dup": (school_key(name), school_key(school)) if name else None,
             })
+    rows.extend(old_rows)
     rows.sort(key=lambda r: r["_order"])
     mark_duplicates(rows)
     return rows
 
 
 def mark_duplicates(rows: List[dict]) -> None:
-    """Gives each student who may be on the list twice (the same name, school and grade, in any
-    session) the number of other rows like theirs, as "duplicate". Sheets left out do not count."""
-    seen: Dict[tuple, int] = {}
+    """Gives each student who may be on the list twice (the same name and school, in any session, and the
+    same grade: a grade nobody filled in could be any) the number of other rows like theirs, as "duplicate".
+    Sheets left out do not count."""
+    groups: Dict[tuple, List[dict]] = {}
     for r in rows:
+        r["duplicate"] = 0
         if r["_dup"] and not r["left_out"]:
-            seen[r["_dup"]] = seen.get(r["_dup"], 0) + 1
-    for r in rows:
-        r["duplicate"] = seen[r["_dup"]] - 1 if r["_dup"] and not r["left_out"] and seen[r["_dup"]] > 1 else 0
+            groups.setdefault(r["_dup"], []).append(r)
+    for group in groups.values():
+        for r in group:
+            r["duplicate"] = sum(1 for other in group if other is not r
+                                 and (not r["grade"] or not other["grade"] or r["grade"] == other["grade"]))
 
 
 def _day(value: Optional[str]) -> Optional[str]:
@@ -136,11 +144,13 @@ def _day(value: Optional[str]) -> Optional[str]:
 def filter_rows(rows: List[dict], args) -> List[dict]:
     """The rows that match what is asked for. args is the query string. A sheet that was left out is
     shown only when flag=left_out is asked for. flag may list several, comma between: a row must have
-    every one."""
+    every one. source=app or source=old keeps only the rows from the app's batches or from the old master
+    sheet. fellow is an email, or for a fellow only the old sheet names, the name."""
     flags = {f for f in (args.get("flag") or "").split(",") if f in FLAGS}
     session = (args.get("session") or "").strip()
     district, block = key(args.get("district")), place_key(args.get("block")) if args.get("block") else ""
-    fellow = (args.get("fellow") or "").strip().lower()
+    fellow = key(args.get("fellow"))
+    source = args.get("source") if args.get("source") in ("app", "old") else ""
     grade = clean_grade(args.get("grade")) if args.get("grade") else ""
     school = school_key(args.get("school")) if args.get("school") else ""
     since, until = _day(args.get("from")), _day(args.get("to"))
@@ -155,7 +165,9 @@ def filter_rows(rows: List[dict], args) -> List[dict]:
             continue
         if block and place_key(r["block"]) != block:
             continue
-        if fellow and r["fellow_email"].lower() != fellow:
+        if fellow and fellow not in (r["fellow_email"].lower(), key(r["fellow"])):
+            continue
+        if source and r["old"] != (source == "old"):
             continue
         if grade and r["grade"] != grade:
             continue
@@ -235,7 +247,8 @@ def totals_of(rows: List[dict], sessions: List[dict]) -> dict:
             "with_activity": sum(1 for r in rows if r["hands_on"] is not None),
             "average_percent": _mean(r["percent"] for r in rows), "average_combined": _mean(r["combined"] for r in rows),
             "changed": sum(1 for r in rows if r["changed"]), "duplicates": sum(1 for r in rows if r["duplicate"]),
-            "missing": sum(1 for r in rows if r["missing"])}
+            "missing": sum(1 for r in rows if r["missing"]),
+            "from_app": sum(1 for r in rows if not r["old"]), "from_old": sum(1 for r in rows if r["old"])}
 
 
 def _grade_order(grade: str):
@@ -254,8 +267,10 @@ def options_of(rows: List[dict]) -> dict:
             blocks.setdefault((key(r["district"]), place_key(r["block"])), {"district": r["district"], "block": r["block"]})
         if r["school"]:
             schools.setdefault(school_key(r["school"]), r["school"])
-        if r["fellow_email"]:
-            fellows.setdefault(r["fellow_email"].lower(), {"email": r["fellow_email"], "name": r["fellow"]})
+        if r["fellow_email"] or r["fellow"]:
+            # An account is chosen by its email; a fellow only the old sheet names, by the name.
+            fellows.setdefault(r["fellow_email"].lower() or key(r["fellow"]),
+                               {"email": r["fellow_email"] or r["fellow"], "name": r["fellow"]})
         if r["grade"]:
             grades.add(r["grade"])
     return {"districts": sorted(districts.values(), key=str.lower),
@@ -275,7 +290,9 @@ def _plain_text(value) -> str:
 def export_table(rows: List[dict]):
     """The header and the rows, as values, in the master's order. Dates are dates and percentages are
     fractions (the sheet shows them as percent), so a workbook opens as the master does. The skills of the
-    master come first, in its order; any other skill an answer key names follows."""
+    master come first, in its order; any other skill an answer key names follows. A student from the old
+    master sheet has the score the page shows (the manual one) in "Assessment Score"; the sheet's own
+    saved score, which can differ, is in its own last column."""
     questions = max((len(r["answers"]) for r in rows), default=0)
     skills = [s for s in SKILLS if any(s in r["skills"] for r in rows)]
     skills += sorted({s for r in rows for s in r["skills"]} - set(skills), key=str.lower)
@@ -296,5 +313,6 @@ def export_table(rows: List[dict]):
             *[r["skills"].get(s, "") for s in skills],
             "" if r["combined"] is None else r["combined"],
             changed, "yes" if r["duplicate"] else "", _plain_text(r["session"]), r["scan"],
+            "Old sheet" if r["old"] else "App", "" if r["saved_score"] is None else r["saved_score"],
         ])
     return header, table, {"percent_columns": ["Percentage", *skills, "Percentage with activity"]}

@@ -211,11 +211,13 @@ def test_the_csv_has_the_masters_columns(client, data):
     # The master's Total Score and Percentage, then the skills it has, then what the app adds.
     assert header[63:65] == ["Total Score", "Percentage"]
     assert header[65:68] == ["Scientific Reasoning & Application", "Engineering Design & Innovation", "Made Up Skill"]
-    assert header[68:] == ["Percentage with activity", "Changed after the scan", "Possible duplicate", "Session", "Scan file"]
+    assert header[68:] == ["Percentage with activity", "Changed after the scan", "Possible duplicate", "Session", "Scan file",
+                           "Where from", "Saved score in the old sheet"]
     assert len(rows) == 5
     row = dict(zip(header, rows[1]))
     assert row["Sr No"] == "1" and row["Student Name"] == "Asha Kale" and row["Date of assessment (if available)"] == "2026-11-02"
     assert row["Percentage"].endswith("%") and row["Possible duplicate"] == "yes" and row["Changed after the scan"] == "Name"
+    assert row["Where from"] == "App" and row["Saved score in the old sheet"] == ""
     # The filters apply to the download.
     only = list(csv.reader(io.StringIO(client.get(f"{BASE}/students.csv?block=Yeola", headers=ADMIN).data.decode("utf-8-sig"))))
     assert len(only) == 2 and only[1][header.index("Fellow Name")] == "Teacher" and only[1][0] == "1"

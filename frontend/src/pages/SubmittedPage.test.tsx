@@ -1,9 +1,9 @@
 // The admin's "Data" screen against a fake API: the sessions, a session's students, the marks on a row, the
-// filters, the downloads and a failed load. Every name here is made up.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// filters, the downloads, a failed load, and the students of the old master sheet. Every name here is made up.
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
-import { StudentsPage, SubmittedOverview, SubmittedRow, SubmittedSession } from '../lib/submitted';
+import { OldSheet, StudentsPage, SubmittedOverview, SubmittedRow, SubmittedSession } from '../lib/submitted';
 import SubmittedPage from './SubmittedPage';
 
 jest.mock('../lib/api', () => ({
@@ -25,21 +25,37 @@ const row = (over: Partial<SubmittedRow> = {}): SubmittedRow => ({
   school: 'ZPPS Sunderpur', student: 'Asha Kale', gender: 'Female', grade: '7', hands_on: 4, hands_on_max: 5, score: 18,
   max_score: 25, percent: 0.72, combined: 0.733, answers: ['A', 'B', ''], marks: [1, 0, 0], skills: {}, scan: 'one.jpg',
   left_out: false, by_hand: false, checked: true, changed: ['Name', 'q2'], was: { student: 'ASHA PATIL', q2: 'C' }, missing: [],
-  duplicate: 1, ...over,
+  duplicate: 1, old: false, source: '', saved_score: null, said: {}, ...over,
+});
+
+/** A student of the old master sheet: no scan, no marks, and some of what the sheet said put right. */
+const oldRow = (over: Partial<SubmittedRow> = {}): SubmittedRow => row({
+  n: 3, sheet_id: 'o1', batch_id: '', session: 'Upto 17 Sept', test: '', student: 'Meena Jadhav', gender: 'Male', grade: '', assessed_on: null,
+  fellow_email: '', hands_on: null, hands_on_max: null, score: 12, max_score: 25, percent: 0.48, combined: 0.48, answers: ['A', 'BD', ''],
+  marks: [], scan: '', changed: [], was: {}, missing: ['grade'], duplicate: 0, old: true, source: 'Upto 17 Sept', saved_score: 14,
+  said: { date: '2026-01-13', gender: 'Make' }, ...over,
+});
+
+const oldSheet = (over: Partial<OldSheet> = {}): OldSheet => ({
+  file: 'master.xlsx', at: new Date().toISOString(), by: 'admin@example.org', students: 11,
+  sources: { '18 Sept to 2 Nov': 6, 'Upto 17 Sept': 5 }, with_answers: 7, with_skills: 9, from_answers_tab: 0, swapped_sheet: true,
+  dates: { given: 5, placed: 4, swapped: 1, year_fixed: 1, unplaced: 1, none: 6 },
+  scores: { differ: 2, only_manual: 4, only_saved: 1, none: 1 }, no_grade: 6, no_gender: 2, no_school: 0,
+  tabs: { list: 'Combined_data_upto_2Nov', answers: 'Combined' }, ...over,
 });
 
 const overview = (over: Partial<SubmittedOverview> = {}): SubmittedOverview => ({
   sessions: [session()],
   totals: {
     sessions: 1, students: 2, came: 30, girls_percent: 0.4, girls_on_papers: 1, boys_on_papers: 1, with_activity: 2,
-    average_percent: 0.72, average_combined: 0.7, changed: 1, duplicates: 1, missing: 1,
+    average_percent: 0.72, average_combined: 0.7, changed: 1, duplicates: 1, missing: 1, from_app: 2, from_old: 0,
   },
   options: {
     districts: ['Nashik'], blocks: [{ district: 'Nashik', block: 'Dindori' }, { district: 'Nashik', block: 'Yeola' }],
     schools: ['ZPPS Sunderpur'], fellows: [{ email: 'asha@example.org', name: 'Asha' }], grades: ['6', '7'],
     days: { first: '2026-11-02', last: '2026-11-02' },
   },
-  left_out: 0, ...over,
+  left_out: 0, old: null, ...over,
 });
 
 const studentsPage = (rows: SubmittedRow[] = [row(), row({ n: 2, sheet_id: 's2', student: 'Ravi More', gender: '', missing: ['gender'],
@@ -54,6 +70,10 @@ function show(path = '/data') {
 }
 
 const asked = () => (api.get as jest.Mock).mock.calls.map(c => c[0] as string);
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = () => undefined;          // the choice lists scroll their chosen row into view
+});
 
 beforeEach(() => {
   (api.get as jest.Mock).mockReset();
@@ -150,5 +170,100 @@ describe('when the data cannot be loaded', () => {
     (api.get as jest.Mock).mockImplementation(async () => overview());
     fireEvent.click(screen.getByRole('button', { name: /Try again/ }));
     expect(await screen.findByRole('table', { name: 'The submitted sessions' })).toBeInTheDocument();
+  });
+});
+
+describe('the old master sheet', () => {
+  /** The page with an old sheet loaded: its students first, then the one from the app. */
+  function withOldSheet(path = '/data?view=students') {
+    const total = overview().totals;
+    (api.get as jest.Mock).mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/ignite/submitted/sessions')) {
+        return overview({ old: oldSheet(), totals: { ...total, students: 3, from_app: 1, from_old: 2 } });
+      }
+      return studentsPage([oldRow(), oldRow({ n: 2, sheet_id: 'o2', student: 'Kiran Shinde', saved_score: null, said: {} }), row({ n: 3 })]);
+    });
+    return show(path);
+  }
+
+  it('marks its students, gives them no sheet to open and says what the sheet itself said', async () => {
+    withOldSheet();
+    const meena = (await screen.findByText('Meena Jadhav')).closest('tr') as HTMLElement;
+    expect(within(meena).getByText('Old sheet')).toHaveAttribute('title', 'From the old master sheet, "Upto 17 Sept"');
+    expect(within(meena).queryByRole('link', { name: /Open the sheet of/ })).toBeNull();
+    // The score shown is the manual one; the one the sheet saved is a hover and a star away.
+    const score = within(meena).getByText(/12 \/ 25/);
+    expect(score.closest('td')).toHaveAttribute('title', 'The old sheet also saved a score of 14');
+    expect(within(meena).getByText('Male').closest('td')).toHaveAttribute('title', 'The sheet said: Make');
+    // A day that fits nowhere is empty, with the sheet's own text on hover.
+    const day = within(meena).getByTitle('The sheet said: 2026-01-13');
+    expect(day.tagName).toBe('TD');
+    expect(day).toHaveTextContent('–');
+    // A student from the app is as before: no mark, an Open link.
+    const asha = (await screen.findByText('Asha Kale')).closest('tr') as HTMLElement;
+    expect(within(asha).queryByText('Old sheet')).toBeNull();
+    expect(within(asha).getByRole('link', { name: /Open the sheet of Asha Kale/ })).toBeInTheDocument();
+    // No star where the sheet saved no other score.
+    const kiran = screen.getByText('Kiran Shinde').closest('tr') as HTMLElement;
+    expect(within(kiran).getByText(/12 \/ 25/).closest('td')).not.toHaveAttribute('title');
+  });
+
+  it('shows the old answers as the sheet has them, not marked right or wrong', async () => {
+    withOldSheet();
+    await screen.findByText('Meena Jadhav');
+    fireEvent.click(screen.getByRole('button', { name: 'Show the answers' }));
+    const meena = screen.getByText('Meena Jadhav').closest('tr') as HTMLElement;
+    const double = within(meena).getAllByRole('cell').find(c => c.textContent === 'BD') as HTMLElement;
+    expect(double.className).toContain('text-heading');
+    expect(double.className).not.toContain('text-danger');
+    expect(double.className).not.toContain('bg-leaf-wash');
+    // The same page marks a student from the app's batches as before.
+    const asha = screen.getByText('Asha Kale').closest('tr') as HTMLElement;
+    expect(within(asha).getAllByRole('cell').find(c => c.textContent?.startsWith('B'))?.className).toContain('text-danger');
+  });
+
+  it('offers "Where from" only once an old sheet is loaded, and asks the server for the choice', async () => {
+    show();
+    await screen.findByRole('table', { name: 'The submitted sessions' });
+    expect(screen.queryByRole('combobox', { name: 'Where from' })).toBeNull();
+    cleanup();
+    (api.get as jest.Mock).mockClear();
+    withOldSheet('/data');
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Where from' }));
+    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Everywhere', 'From the app', 'Old sheet']);
+    fireEvent.click(screen.getByRole('option', { name: 'Old sheet' }));
+    await waitFor(() => expect(asked().some(u => u.startsWith('/api/ignite/submitted/sessions?') && u.includes('source=old'))).toBe(true));
+    expect(screen.getByRole('link', { name: /Excel/ })).toHaveAttribute('href', '/api/ignite/submitted/students.xlsx?source=old');
+    expect(screen.getByRole('button', { name: 'Clear the filters' })).toBeInTheDocument();
+  });
+
+  it('counts the students of the old sheet in the strip, and says the old sheet has no sessions', async () => {
+    withOldSheet('/data?source=old');
+    expect(await screen.findByText(/2 from the old sheet/)).toBeInTheDocument();
+    (api.get as jest.Mock).mockImplementation(async (url: string) => (url.startsWith('/api/ignite/submitted/sessions')
+      ? overview({ old: oldSheet(), sessions: [], totals: { ...overview().totals, sessions: 0, students: 2, from_app: 0, from_old: 2 } })
+      : studentsPage([oldRow()])));
+    fireEvent.click(screen.getByRole('button', { name: /Clear the filters/ }));
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Where from' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Old sheet' }));
+    expect(await screen.findByText('The old sheet has no sessions')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show its students' }));
+    expect(await screen.findByText('Meena Jadhav')).toBeInTheDocument();
+  });
+
+  it('drops the choice and the old students when the sheet is removed', async () => {
+    withOldSheet('/data?view=students&source=old');
+    await screen.findByText('Meena Jadhav');
+    (api.get as jest.Mock).mockClear();
+    window.confirm = jest.fn(() => true);
+    (api.del as jest.Mock).mockResolvedValue(undefined);
+    (api.get as jest.Mock).mockImplementation(async (url: string) => (url.startsWith('/api/ignite/submitted/sessions')
+      ? overview() : studentsPage()));
+    fireEvent.click(screen.getByRole('button', { name: /Remove the old sheet/ }));
+    await waitFor(() => expect(api.del).toHaveBeenCalledWith('/api/ignite/submitted/old'));
+    // Back to everything the app has: no "Where from" left to ask by.
+    await waitFor(() => expect(asked().some(u => u.startsWith('/api/ignite/submitted/students?') && !u.includes('source='))).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Where from' })).toBeNull());
+    expect(screen.queryByText('Meena Jadhav')).toBeNull();
   });
 });
