@@ -42,6 +42,10 @@ sheet's own text so that pointing at the cell shows it.
   differs, the score has a star and the download has both columns ("Assessment Score" and "Saved score in
   the old sheet"). The test is out of 25. Marks with the activity use the activity's maximum from the
   programme settings, or 5 when none is set.
+- **Percent.** Every old score is shown out of 25. The sheet marked its earlier students (the ones from
+  "Upto 17 Sept") out of 23, so the sheet's own percent for them is over 23 and a little higher than the
+  one on this page. A side-by-side with the sheet will show that difference for those students. The team
+  has to decide which is right; until then the page uses 25 for everyone.
 - **Day of the test.** Only days from 1 September to 3 November 2026 are accepted. Date cells whose day
   and month are the wrong way round (the sheet turned 7 October into 10 July) are turned back, when most
   of the sheet's date cells say so. Text like `17/10/2031` or `9th Sept` is read, and a wrong year becomes
