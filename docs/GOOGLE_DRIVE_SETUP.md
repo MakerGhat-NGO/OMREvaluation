@@ -30,9 +30,12 @@ You need to be a Google Workspace admin of makerghat.org. Create these in a Goog
 organisation owns, not in a personal one.
 
 1. Open <https://console.cloud.google.com> signed in with the admin account. At the top, open the project
-   list and press **New project**. Name it `MakerGhat OMR` and make sure the organisation is
-   `makerghat.org`. Press **Create** and switch to it.
-2. Open **APIs & Services > Library**, search for **Google Drive API** and press **Enable**.
+   list and press **New project**. Name it `MakerGhat OMR`. Next to **Location** press **Browse** and
+   choose `makerghat.org`. If it is not in the list, this is not the Workspace admin account: sign out and
+   use that one, because the "Internal" choice in step 3 exists only for a project inside the organisation.
+   Press **Create** and switch to the new project.
+2. Open **APIs & Services > Library**, find **Google Drive API** (it is listed under Google Workspace) and
+   press **Enable**. Check that the project at the top is still `MakerGhat OMR`.
 3. Open **Google Auth Platform** (it may still be called **APIs & Services > OAuth consent screen**).
    Press **Get started** and fill in:
    - App name: `MakerGhat OMR Tool`. User support email: your email.
@@ -46,11 +49,16 @@ organisation owns, not in a personal one.
    - Application type: **Web application**. Name: `OMR Tool`.
    - **Authorized JavaScript origins**: add the address people open the app at, for example
      `https://omr-makerghat.azurewebsites.net` (and every other address that opens the app, such as a
-     makerghat.org address that points to it). Nothing else is needed: no redirect address.
+     makerghat.org address that points to it). Give only the scheme and the host, with no path. To try the
+     real Google on this PC before go-live, also add `http://localhost` and `http://localhost:<port>` for
+     the port you start the app on (Google's page says to add both for local tests). Nothing else is needed:
+     no redirect address.
    - Press **Create** and copy the **Client ID** (it ends in `.apps.googleusercontent.com`). It is not a
      secret: it is in every Google sign-in page. Ignore the client secret; the app does not use one.
-6. In the Azure portal open the web app (`omr-makerghat`) > **Settings > Environment variables** and add
-   an app setting `GOOGLE_CLIENT_ID` with the Client ID. Save; the app restarts.
+6. **At go-live only**, when the IGNITE code is deployed and not before: in the Azure portal open the web
+   app (`omr-makerghat`) > **Settings > Environment variables** and add an app setting `GOOGLE_CLIENT_ID`
+   with the Client ID. Save; the app restarts. Set earlier, it changes nothing for people (the live app has
+   no Drive code yet) and only restarts the app for no reason.
 7. Open the app, go to **Check**, and the **Get from Google Drive** button is there. The first time,
    Google asks the fellow to allow reading Drive. Because the app is Internal there is no
    "unverified app" warning.
@@ -97,3 +105,19 @@ wrong account), `localStorage.standInGoogleTrouble = 'popup'` (or `'closed'`, `'
 
 The stand-in proves that the page and the checking work. It cannot prove Google's own side (the consent
 screen, the permission window): that is tried once with the real client id, signed in as a fellow.
+
+## Trying the real Google on this PC (before go-live)
+
+With the Client ID from step 5, and `http://localhost:<port>` among the client's origins, the app on this PC
+can talk to the real Google. Start it as above, but set `GOOGLE_CLIENT_ID` and leave `GOOGLE_FAKE_URL` out,
+and set `DEV_USER_EMAIL` to the makerghat.org email you will sign in to Google with (the page checks that
+the two are the same):
+
+```powershell
+cd backend
+$env:IGNITE_ENABLED = '1'; $env:GOOGLE_CLIENT_ID = '<the Client ID>'; $env:DEV_USER_EMAIL = 'you@makerghat.org'
+.venv\Scripts\python.exe -m flask --app app run --port 8000
+```
+
+Open <http://localhost:8000>, press **Get from Google Drive** and paste a folder you own. Use a made-up
+batch and delete it afterwards: the sheets you check are stored in the local database.
