@@ -49,8 +49,10 @@ export const api = {
 export interface User { id: string; email: string; name: string; role: 'teacher' | 'admin'; status: 'pending' | 'approved' | 'disabled'; created_at: string; approved_by: string | null; }
 export interface Me {
   signed_in: boolean; user: User; sheet: { question_count: number; field_labels: string[] };
-  /** What is switched on. ignite: school details on a batch, correcting a sheet, Submit, skills. */
-  features?: { ignite: boolean };
+  /** What is switched on. ignite: school details on a batch, correcting a sheet, Submit, skills.
+   *  drive: Get from Google Drive on the Check page; only there once Google is set up on the server
+   *  (script_url and api_url only name a stand-in for Google on this machine, for trying it). */
+  features?: { ignite: boolean; drive?: { client_id: string; script_url?: string; api_url?: string } };
 }
 export interface Test { id: string; name: string; question_count: number; options: string; marks_correct: number; marks_incorrect: number; marks_unmarked: number; answer_key: Record<string, string>; created_by: string; created_at: string; archived: boolean;
   /** IGNITE: the skill each question tests ({ q1: 'Scientific Reasoning' }); empty when none are set. */

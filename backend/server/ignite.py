@@ -11,8 +11,9 @@ import re
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional
+from urllib.parse import urlsplit
 
-from flask import abort, current_app
+from flask import abort, current_app, request
 
 from omr import is_right
 
@@ -96,6 +97,37 @@ def set_schools(batch, names: List[str]) -> None:
 
 def ignite_on() -> bool:
     return bool(getattr(current_app.extensions["settings"], "IGNITE_ENABLED", False))
+
+
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def _local_origin(url) -> str:
+    """"http://localhost:8790/x" becomes "http://localhost:8790"; an address that is not on this
+    machine becomes ""."""
+    parts = urlsplit(str(url or ""))
+    if parts.scheme not in ("http", "https") or parts.hostname not in LOCAL_HOSTS:
+        return ""
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def drive_setup() -> Optional[dict]:
+    """What the Check page needs to offer "Get from Google Drive", or None when it is not set up.
+    The client id is public (it is in every Google sign-in page); the page does the sign-in and the
+    reading, so nothing secret is kept or sent from here. Needs IGNITE on, like the rest."""
+    if not ignite_on():
+        return None
+    cfg = current_app.extensions["settings"]
+    client_id = str(getattr(cfg, "GOOGLE_CLIENT_ID", "") or "").strip()
+    # The stand-in is for a page that is on this machine too: a setting left on a real server (where the
+    # page is at another address) would otherwise show a Drive button that cannot work.
+    on_this_machine = (urlsplit("//" + (request.host or "")).hostname or "") in LOCAL_HOSTS
+    stand_in = _local_origin(getattr(cfg, "GOOGLE_FAKE_URL", "")) if on_this_machine else ""
+    if stand_in:
+        # Local trying only: the page loads its Google script and talks to "Drive" on this machine.
+        return {"client_id": client_id or "stand-in", "script_url": f"{stand_in}/gsi/client",
+                "api_url": f"{stand_in}/drive/v3"}
+    return {"client_id": client_id} if client_id else None
 
 
 def clean_text(value, limit: int = 200) -> str:

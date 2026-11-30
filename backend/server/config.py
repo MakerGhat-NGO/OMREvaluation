@@ -43,5 +43,13 @@ class Settings:
     # changing what anyone sees; the new columns stay empty until it is turned on.
     IGNITE_ENABLED = os.environ.get("IGNITE_ENABLED", "").strip().lower() in ("1", "true", "yes", "on")
 
+    # IGNITE: "Get from Google Drive" on the Check page. The page signs the person in to Google itself and
+    # reads Drive with that person's own access, so the server keeps no Google secret: GOOGLE_CLIENT_ID is
+    # the public OAuth client id (docs/GOOGLE_DRIVE_SETUP.md). The button shows only when it is set.
+    GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+    # For trying the button on a laptop without Google: the address of backend/dev/fake_google.py, such as
+    # http://localhost:8790. Only a localhost address is used; anything else is ignored.
+    GOOGLE_FAKE_URL = os.environ.get("GOOGLE_FAKE_URL", "").strip().rstrip("/")
+
 
 settings = Settings()

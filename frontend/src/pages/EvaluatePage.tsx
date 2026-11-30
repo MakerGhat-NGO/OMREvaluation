@@ -16,6 +16,7 @@ import SelectBox from '../components/SelectBox';
 import EvaluateSkeleton from '../components/skeletons/EvaluateSkeleton';
 import { EmptyState, Notice } from '../components/ui';
 import { api, Batch, Me, Places, State, Test } from '../lib/api';
+import { driveOf } from '../lib/drive';
 import { capitalise, plural } from '../lib/format';
 import { addSchool, BatchDetails, detailsOf, guessDetails, igniteOn } from '../lib/ignite';
 
@@ -412,7 +413,7 @@ export default function EvaluatePage({ me }: { me: Me }) {
             </section>
           )}
 
-          <ScansCard files={files} locked={locked} finished={finished} />
+          <ScansCard files={files} locked={locked} finished={finished} drive={driveOf(me)} />
 
           {!finished && (
             <button type="button" className="btn btn-primary btn-big w-full" disabled={!canStart} onClick={start}>

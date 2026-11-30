@@ -1,11 +1,13 @@
 // The "Scans" card: buttons to add PDFs and photos (the camera on phones, a whole folder on laptops),
 // a drop zone on laptops, and the list of chosen files with their page counts.
 import classNames from 'classnames';
-import { ChangeEvent, DragEvent as ReactDragEvent, InputHTMLAttributes, useEffect, useRef, useState } from 'react';
+import { ChangeEvent, DragEvent as ReactDragEvent, InputHTMLAttributes, useEffect, useMemo, useRef, useState } from 'react';
+import { DriveAccess } from '../../lib/drive';
 import { plural } from '../../lib/format';
-import { IconCamera, IconClose, IconFile, IconFolder, IconUpload } from '../Icons';
+import { IconCamera, IconClose, IconCloud, IconFile, IconFolder, IconUpload } from '../Icons';
 import { useToast } from '../Toast';
 import { Notice } from '../ui';
+import DrivePanel from './DrivePanel';
 import { filesFromDrop } from './dropFiles';
 import { addFiles, removeAllFiles, removeFile, ScanFile, sheetTotals } from './session';
 
@@ -44,8 +46,11 @@ function addedText(added: ScanFile[], duplicates: number): string {
   return `Added ${plural(added.length, what)}${again}`;
 }
 
-/** locked: the list belongs to a checking run (running or finished); finished: that run is over. */
-export default function ScansCard({ files, locked, finished }: { files: ScanFile[]; locked: boolean; finished: boolean }) {
+/** locked: the list belongs to a checking run (running or finished); finished: that run is over.
+ *  drive: IGNITE, when Get from Google Drive is set up (lib/drive.ts driveOf); otherwise there is no such button. */
+export default function ScansCard({ files, locked, finished, drive }: {
+  files: ScanFile[]; locked: boolean; finished: boolean; drive?: DriveAccess | null;
+}) {
   const toast = useToast();
   const cameraInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -55,12 +60,15 @@ export default function ScansCard({ files, locked, finished }: { files: ScanFile
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState('');
+  const [driveOpen, setDriveOpen] = useState(false);
+  const haveKeys = useMemo(() => new Set(files.map(f => f.key)), [files]);
 
   // Once checking starts, a note about the last files picked is out of date.
   useEffect(() => {
     if (locked) {
       setNotice('');
       setDragging(false);
+      setDriveOpen(false);
       dragDepth.current = 0;
     }
   }, [locked]);
@@ -157,6 +165,13 @@ export default function ScansCard({ files, locked, finished }: { files: ScanFile
           <IconFolder size={26} strokeWidth={2.2} className="shrink-0" />
           Choose a folder
         </button>
+        {drive && (
+          <button type="button" className="btn-drop sm:col-span-2" disabled={locked} aria-expanded={driveOpen && !locked}
+            onClick={() => setDriveOpen(open => !open)}>
+            <IconCloud size={26} strokeWidth={2.2} className="shrink-0" />
+            Get from Google Drive
+          </button>
+        )}
       </div>
       {!locked && (
         <p className={classNames('hint hidden text-center md:block', highlighted && 'font-semibold text-brand')}>
@@ -166,6 +181,10 @@ export default function ScansCard({ files, locked, finished }: { files: ScanFile
       <input ref={cameraInput} type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={onPicked} />
       <input ref={fileInput} type="file" accept={FILE_TYPES} multiple className="hidden" onChange={onPicked} />
       <input ref={folderInput} type="file" className="hidden" onChange={onPicked} {...FOLDER_PICKER} />
+
+      {drive && driveOpen && !locked && (
+        <DrivePanel access={drive} haveKeys={haveKeys} locked={locked} onFiles={take} onClose={() => setDriveOpen(false)} />
+      )}
 
       {/* No close button: the note goes by itself with the next pick, "Remove all" or "Check". */}
       {notice && <Notice tone="warn" className="[overflow-wrap:anywhere]">{notice}</Notice>}

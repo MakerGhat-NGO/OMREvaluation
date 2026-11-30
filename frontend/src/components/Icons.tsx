@@ -27,6 +27,9 @@ export const IconClose = (p: IconProps) => <Svg strokeWidth={2.5} {...p}><path d
 export const IconFile = (p: IconProps) => <Svg {...p}><path d="M6 2h8l4 4v16H6z" /><path d="M14 2v4h4" /></Svg>;
 export const IconFolder = (p: IconProps) => <Svg {...p}><path d="M3 7h5l2 2h11v10H3z" /></Svg>;
 export const IconCamera = (p: IconProps) => <Svg {...p}><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></Svg>;
+export const IconCloud = (p: IconProps) => (
+  <Svg {...p}><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.6 4.8 4.8 0 0 1 17.5 18" /><path d="M12 11v8" /><path d="m9 16 3 3 3-3" /></Svg>
+);
 export const IconWarning = (p: IconProps) => <Svg {...p}><path d="M12 3 2 20h20z" /><path d="M12 9v5" /><path d="M12 17h.01" /></Svg>;
 export const IconClock = (p: IconProps) => <Svg {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></Svg>;
 export const IconCalendar = (p: IconProps) => <Svg {...p}><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></Svg>;

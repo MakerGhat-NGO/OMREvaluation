@@ -549,3 +549,49 @@ def test_a_blank_roll_number_is_no_reason_to_check_a_test_without_roll_numbers(c
     r = client.put(f"/api/tests/{t['id']}/ignite", json={"roll_optional": False}, headers=ADMIN)
     assert r.json["roll_optional"] is False
     assert upload(client, b["id"], "filled_sheet.jpg")[0]["review_reason"] == "roll number is blank"
+
+
+# ---- Get from Google Drive: the page is told only when Google is set up ----------------------------
+
+def features_of(tmp_path, headers=ADMIN, **settings):
+    return make_app(tmp_path, **settings).test_client().get("/api/me", headers=headers).json["features"]
+
+
+def test_the_drive_button_needs_ignite_and_a_google_client_id(tmp_path):
+    # Until Google is set up the page hears nothing about Drive, so nothing changes for anyone.
+    assert features_of(tmp_path, IGNITE_ENABLED=True) == {"ignite": True}
+    assert features_of(tmp_path, IGNITE_ENABLED=True, GOOGLE_CLIENT_ID="   ") == {"ignite": True}
+    # The id is public: the page signs in to Google with it, and reads Drive itself. No secret is kept here.
+    on = {"ignite": True, "drive": {"client_id": "123-abc.apps.googleusercontent.com"}}
+    assert features_of(tmp_path, IGNITE_ENABLED=True, GOOGLE_CLIENT_ID=" 123-abc.apps.googleusercontent.com ") == on
+    # Teachers use the button, not only admins.
+    assert features_of(tmp_path, TEACHER, IGNITE_ENABLED=True, GOOGLE_CLIENT_ID="123-abc.apps.googleusercontent.com") == on
+    # With IGNITE off it is as if Drive did not exist.
+    assert features_of(tmp_path, GOOGLE_CLIENT_ID="123-abc.apps.googleusercontent.com") == {"ignite": False}
+
+
+def test_a_stand_in_for_google_is_used_only_when_it_is_on_this_machine(tmp_path):
+    stand_in = features_of(tmp_path, IGNITE_ENABLED=True, GOOGLE_FAKE_URL="http://localhost:8790/")["drive"]
+    assert stand_in == {"client_id": "stand-in", "script_url": "http://localhost:8790/gsi/client",
+                        "api_url": "http://localhost:8790/drive/v3"}
+    both = features_of(tmp_path, IGNITE_ENABLED=True, GOOGLE_CLIENT_ID="abc", GOOGLE_FAKE_URL="http://127.0.0.1:8790")
+    assert both["drive"]["client_id"] == "abc" and both["drive"]["script_url"] == "http://127.0.0.1:8790/gsi/client"
+    # An address anywhere else would load that site's script into the page: it is ignored.
+    assert features_of(tmp_path, IGNITE_ENABLED=True, GOOGLE_FAKE_URL="https://example.com") == {"ignite": True}
+    elsewhere = features_of(tmp_path, IGNITE_ENABLED=True, GOOGLE_CLIENT_ID="abc", GOOGLE_FAKE_URL="http://localhost.example.com")
+    assert elsewhere == {"ignite": True, "drive": {"client_id": "abc"}}
+    assert features_of(tmp_path, GOOGLE_FAKE_URL="http://localhost:8790") == {"ignite": False}
+
+
+def test_a_stand_in_left_on_a_real_server_does_not_switch_drive_on(tmp_path):
+    """The page there is at another address than localhost, so the stand-in cannot work: it is left out."""
+    def features_at(address, **settings):
+        client = make_app(tmp_path, IGNITE_ENABLED=True, **settings).test_client()
+        return client.get("/api/me", headers=ADMIN, base_url=address).json["features"]
+
+    assert features_at("https://omr.example.org", GOOGLE_FAKE_URL="http://localhost:8790") == {"ignite": True}
+    assert features_at("https://omr.example.org", GOOGLE_FAKE_URL="http://localhost:8790", GOOGLE_CLIENT_ID="abc") == {
+        "ignite": True, "drive": {"client_id": "abc"}}
+    # On this machine, by any of its names, it is used.
+    for address in ("http://localhost:8000", "http://127.0.0.1:8000", "http://[::1]:8000"):
+        assert "script_url" in features_at(address, GOOGLE_FAKE_URL="http://localhost:8790")["drive"]

@@ -14,7 +14,9 @@ from werkzeug.exceptions import HTTPException
 
 from omr import ANY_ONE, key_letters, load_pages
 from .auth import require_admin, require_user
-from .ignite import TEST_IGNITE_FIELDS, apply_test_ignite, ignite_on, school_of, set_details, sheet_dict, student_grade
+from .ignite import (
+    TEST_IGNITE_FIELDS, apply_test_ignite, drive_setup, ignite_on, school_of, set_details, sheet_dict, student_grade,
+)
 from .models import Batch, Sheet, State, Test, User, real_name
 
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -44,10 +46,14 @@ def me():
     user = getattr(g, "user", None)
     if user is None:
         return jsonify({"signed_in": False}), 401
+    features = {"ignite": ignite_on()}
+    drive = drive_setup()
+    if drive:
+        features["drive"] = drive       # only when Google is set up: nothing changes for anyone before that
     return jsonify({"signed_in": True, "user": user.to_dict(),
                     "sheet": {"question_count": len(engine().question_labels),
                               "field_labels": engine().field_labels},
-                    "features": {"ignite": ignite_on()}})
+                    "features": features})
 
 
 # ---- users (admin) -------------------------------------------------------------
