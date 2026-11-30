@@ -127,7 +127,7 @@ export function parseCount(text: string, max: number): number | null {
 
 export const isNumberText = (s: string) => s.trim() !== '' && Number.isFinite(Number(s));
 
-/** 'skills' and 'handsOn' are the dashboard settings at the end of an admin's editor (IGNITE). */
+/** 'skills' and 'handsOn' are the dashboard settings under the marks in the editor (IGNITE). */
 export type ProblemKind = 'name' | MarksField | 'answers' | 'skills' | 'handsOn' | 'server';
 export interface Problem { kind: ProblemKind; text: string; }
 

@@ -39,12 +39,12 @@ def _open_for_changes(b: Batch) -> None:
 # ---- an answer key's skills and hands-on score ---------------------------------------
 
 @api.put("/tests/<test_id>/ignite")
-@require_admin
+@require_user
 @ignite_only
 def set_test_ignite(test_id):
-    """The skills and hands-on settings of an answer key on their own (see apply_test_ignite). The
-    Answer keys screen sends them with the key itself; this route stays for anything that only
-    changes them."""
+    """The skills and hands-on settings of an answer key on their own (see apply_test_ignite). Any
+    signed-in teacher or admin may send them, as they may edit the key itself. The Answer keys screen
+    sends them with the key itself; this route stays for anything that only changes them."""
     t = db().get(Test, test_id) or abort(404)
     apply_test_ignite(t, request.get_json(force=True) or {})
     db().commit()

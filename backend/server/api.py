@@ -126,12 +126,11 @@ def _key_answer(v: str, options: str) -> str:
 
 
 def _with_dashboard_settings(t: Test, body) -> None:
-    """IGNITE: an admin saves the key's skills, hands-on score and roll-number setting together with the
-    key (one Save), so the key and its settings are stored together or not at all. Nothing is stored
-    here: the caller commits, and a bad value answers 400 before that."""
+    """IGNITE: whoever edits the key, a teacher or an admin, saves its skills, hands-on score and
+    roll-number setting together with the key (one Save), so the key and its settings are stored
+    together or not at all. Nothing is stored here: the caller commits, and a bad value answers 400
+    before that."""
     if ignite_on() and any(field in body for field in TEST_IGNITE_FIELDS):
-        if g.user.role != "admin":
-            abort(403, "only an admin sets the skills and hands-on score of an answer key")
         apply_test_ignite(t, body)
 
 

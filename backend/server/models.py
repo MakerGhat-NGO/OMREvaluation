@@ -74,7 +74,7 @@ class Test(Base):
     created_by: Mapped[str] = mapped_column(String(320))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
-    # IGNITE (both NULL until an admin sets them): which skill each question tests, as
+    # IGNITE (both NULL until a teacher or an admin sets them): which skill each question tests, as
     # {"q1": "Scientific Reasoning", ...}, and the most a student can score in the hands-on
     # activity. No hands_on_max means no hands-on score is asked for with this answer key.
     skill_map_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

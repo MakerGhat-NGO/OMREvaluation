@@ -16,11 +16,14 @@ const me: Me = {
   sheet: { question_count: 50, field_labels: [] },
 };
 
-// IGNITE: an admin also sets what the dashboard needs from a key, at the end of the key's own editor.
+// IGNITE: whoever edits a key, a teacher or an admin, also sets what the dashboard needs from it, under the
+// marks in the key's own editor.
 const admin: Me = {
   ...me, features: { ignite: true },
   user: { ...me.user, id: 'u2', email: 'hisham@example.org', name: 'Hisham', role: 'admin' },
 };
+const teacherIgnite: Me = { ...me, features: { ignite: true } };
+const BOTH: [string, Me][] = [['A teacher', teacherIgnite], ['An admin', admin]];
 
 const ENDLINE = 'Endline Oct 2026 · Class 7';
 const BASELINE = 'Baseline Jun 2026 · Class 7';
@@ -550,21 +553,21 @@ test('when the keys cannot be loaded, says so and can try again', async () => {
 
 const SECTION = 'Hands-on marks, roll number and skills';
 
-test('only an admin with IGNITE on finds the dashboard settings', async () => {
-  const first = renderPage();
-  userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
-  expect(screen.queryByRole('region', { name: SECTION })).not.toBeInTheDocument();
-  expect(screen.queryByText(/For the dashboard/)).not.toBeInTheDocument();
-  first.unmount();
-
-  renderPage('/tests', { ...admin, features: { ignite: false } });
-  userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
-  expect(screen.queryByRole('region', { name: SECTION })).not.toBeInTheDocument();
+test('with IGNITE off nobody finds the dashboard settings, teacher or admin', async () => {
+  // The first is a teacher on the live app, which has no features at all.
+  const off: Me[] = [me, { ...me, features: { ignite: false } }, { ...admin, features: { ignite: false } }];
+  for (const who of off) {
+    const view = renderPage('/tests', who);
+    userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
+    expect(screen.queryByRole('region', { name: SECTION })).not.toBeInTheDocument();
+    expect(screen.queryByText(/For the dashboard/)).not.toBeInTheDocument();
+    view.unmount();
+  }
 });
 
-test('an admin finds the settings under the marks, always shown, and each card says what the key has', async () => {
+test.each(BOTH)('%s finds the settings under the marks, always shown, and each card says what the key has', async (_who, who) => {
   tests[0] = { ...tests[0], skill_map: { q1: 'Logic', q2: 'Logic', q3: 'Data' }, hands_on_max: 5, hands_on_pass: 3 };
-  renderPage('/tests', admin);
+  renderPage('/tests', who);
   // The card says it without opening the key.
   expect(await screen.findByText('For the dashboard: Hands-on highest mark 5, pass mark 3 · 2 skills, 2 questions without one'))
     .toBeInTheDocument();
@@ -584,16 +587,16 @@ test('an admin finds the settings under the marks, always shown, and each card s
   expect(within(section).getByRole('checkbox', { name: 'These sheets have no roll number' })).not.toBeChecked();
 });
 
-test('a key with no hands-on mark still shows both boxes, empty', async () => {
-  renderPage('/tests', admin);
+test('a key with no hands-on mark still shows both boxes, empty, to a teacher', async () => {
+  renderPage('/tests', teacherIgnite);
   userEvent.click(await screen.findByRole('button', { name: `Edit ${BASELINE}` }));
   const section = screen.getByRole('region', { name: SECTION });
   expect(within(section).getByLabelText(/^Hands-on highest mark/)).toHaveValue('');
   expect(within(section).getByLabelText(/^Hands-on pass mark/)).toHaveValue('');
 });
 
-test('one Save stores the key with its hands-on marks, roll number and skills', async () => {
-  renderPage('/tests', admin);
+test.each(BOTH)('%s: one Save stores the key with its hands-on marks, roll number and skills', async (_who, who) => {
+  renderPage('/tests', who);
   userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
   const section = screen.getByRole('region', { name: SECTION });
 
@@ -621,8 +624,8 @@ test('one Save stores the key with its hands-on marks, roll number and skills', 
     .toBeInTheDocument();
 });
 
-test('a new key is made with its settings in the same request', async () => {
-  renderPage('/tests', admin);
+test.each(BOTH)('%s makes a new key with its settings in the same request', async (_who, who) => {
+  renderPage('/tests', who);
   await screen.findByText(/used by 2 batches/);
   userEvent.click(screen.getByRole('button', { name: 'New key' }));
   userEvent.type(screen.getByLabelText('Test name'), 'Shakti');
@@ -636,7 +639,7 @@ test('a new key is made with its settings in the same request', async () => {
   expect(writes()[0].body).toMatchObject({ skill_map: {}, hands_on_max: null, hands_on_pass: null, roll_optional: true });
 });
 
-test('a teacher\'s save sends the key only', async () => {
+test('with IGNITE off a save sends the key only', async () => {
   renderPage();
   userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
   userEvent.click(screen.getByRole('button', { name: 'Question 1: C' }));

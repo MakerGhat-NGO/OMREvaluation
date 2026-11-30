@@ -265,10 +265,16 @@ def test_a_teacher_types_two_letters_only_where_the_key_asks_for_two(client):
     assert r.status_code == 200 and r.json["answers"]["q2"] == "BC" and r.json["score"] == 44
 
 
-def test_admin_sets_skills_and_hands_on_for_an_answer_key(client, teacher):
+def test_a_teacher_or_an_admin_sets_skills_and_hands_on_for_an_answer_key(client, teacher):
     t = make_test(client)
     skills = {f"q{i}": "Logic" if i <= 25 else "  Data &  Experiments " for i in range(1, 51)}
-    assert client.put(f"/api/tests/{t['id']}/ignite", json={"skill_map": skills}, headers=teacher).status_code == 403
+    # The teacher who works with the key says what the dashboard needs from it; nobody signed out can.
+    assert client.put(f"/api/tests/{t['id']}/ignite", json={"skill_map": skills}).status_code == 401
+    r = client.put(f"/api/tests/{t['id']}/ignite", json={"skill_map": skills, "hands_on_max": 4}, headers=teacher)
+    assert r.status_code == 200 and r.json["hands_on_max"] == 4 and r.json["skill_map"]["q50"] == "Data & Experiments"
+    assert client.put(f"/api/tests/{t['id']}/ignite", json={"hands_on_max": 0}, headers=teacher).status_code == 400
+    assert client.get(f"/api/tests/{t['id']}", headers=teacher).json["hands_on_max"] == 4
+    # An admin may as well, and what the admin says replaces what the teacher said.
     r = client.put(f"/api/tests/{t['id']}/ignite", json={"skill_map": skills, "hands_on_max": 5}, headers=ADMIN)
     assert r.status_code == 200 and r.json["hands_on_max"] == 5
     assert r.json["skill_map"]["q1"] == "Logic" and r.json["skill_map"]["q50"] == "Data & Experiments"
@@ -343,13 +349,23 @@ def test_the_dashboard_settings_are_saved_with_the_key_itself(client, teacher):
     assert client.post("/api/tests", headers=ADMIN, json={"name": "Also never saved", "hands_on_max": -1}).status_code == 400
     assert len(client.get("/api/tests", headers=ADMIN).json) == before
 
-    # Only an admin sets them. A teacher's own save of a key (no settings in it) is as it always was.
-    refused = client.put(f"/api/tests/{t['id']}", headers=teacher, json={"name": "By a teacher", "hands_on_max": 7})
-    assert refused.status_code == 403
-    assert client.get(f"/api/tests/{t['id']}", headers=ADMIN).json["name"] == "Shakti Nov"
-    assert client.post("/api/tests", headers=teacher, json={"name": "Teacher's key", "skill_map": {"q1": "Logic"}}).status_code == 403
-    ok = client.put(f"/api/tests/{t['id']}", headers=teacher, json={"name": "By a teacher"})
-    assert ok.status_code == 200 and ok.json["hands_on_max"] == 10
+    # A teacher sets them as well as an admin does: whoever edits the key, in the same one Save.
+    by_teacher = client.put(f"/api/tests/{t['id']}", headers=teacher,
+                            json={"name": "By a teacher", "hands_on_max": 7, "hands_on_pass": 2})
+    assert by_teacher.status_code == 200 and by_teacher.json["name"] == "By a teacher"
+    assert by_teacher.json["hands_on_max"] == 7 and by_teacher.json["hands_on_pass"] == 2
+    made = client.post("/api/tests", headers=teacher, json={"name": "Teacher's key", "question_count": 5,
+                                                            "answer_key": {"q1": "A"}, "skill_map": {"q1": "Logic"},
+                                                            "hands_on_max": 4, "roll_optional": True})
+    assert made.status_code == 201 and made.json["skill_map"] == {"q1": "Logic"}
+    assert made.json["hands_on_max"] == 4 and made.json["roll_optional"] is True
+    # A teacher's bad value stops the whole Save, as an admin's does.
+    bad = client.put(f"/api/tests/{t['id']}", headers=teacher, json={"name": "Never saved by a teacher", "hands_on_pass": 99})
+    assert bad.status_code == 400
+    assert client.get(f"/api/tests/{t['id']}", headers=ADMIN).json["name"] == "By a teacher"
+    # A save with no settings in it leaves them as they are.
+    ok = client.put(f"/api/tests/{t['id']}", headers=teacher, json={"name": "By a teacher again"})
+    assert ok.status_code == 200 and ok.json["hands_on_max"] == 7 and ok.json["hands_on_pass"] == 2
 
 
 def test_switched_off_a_key_takes_no_dashboard_settings(tmp_path):
@@ -520,8 +536,9 @@ def test_the_cluster_is_typed_with_the_session(client):
 
 
 def test_a_blank_roll_number_is_no_reason_to_check_a_test_without_roll_numbers(client, teacher, monkeypatch):
-    """The Shakti sheets have no roll number, so every scan came back "to check" for that alone. An admin
-    says a test has none: a blank roll number then flags nothing. Other tests read as before."""
+    """The Shakti sheets have no roll number, so every scan came back "to check" for that alone. Whoever
+    edits the key, a teacher or an admin, says a test has none: a blank roll number then flags nothing.
+    Other tests read as before."""
     import omr.engine as engine_module
 
     real = engine_module.get_concatenated_response
@@ -536,9 +553,8 @@ def test_a_blank_roll_number_is_no_reason_to_check_a_test_without_roll_numbers(c
     assert flagged["needs_review"] is True and flagged["review_reason"] == "roll number is blank"
     assert t.get("roll_optional") in (None, False)
 
-    # Only an admin says it.
-    assert client.put(f"/api/tests/{t['id']}/ignite", json={"roll_optional": True}, headers=teacher).status_code == 403
-    r = client.put(f"/api/tests/{t['id']}/ignite", json={"roll_optional": True}, headers=ADMIN)
+    # The teacher says it (an admin could as well).
+    r = client.put(f"/api/tests/{t['id']}/ignite", json={"roll_optional": True}, headers=teacher)
     assert r.status_code == 200 and r.json["roll_optional"] is True
     fine = upload(client, b["id"], "filled_sheet.jpg")[0]
     assert fine["needs_review"] is False and fine["review_reason"] == ""

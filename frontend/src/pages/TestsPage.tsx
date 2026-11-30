@@ -36,7 +36,7 @@ function keyMeta(t: Test, use: KeyUse | undefined, me: Me): string {
   return parts.join(' · ');
 }
 
-/** `dashboard` (IGNITE, admins): the key's hands-on marks, skills and roll-number setting in one line. */
+/** `dashboard` (IGNITE): the key's hands-on marks, skills and roll-number setting in one line. */
 function KeyCard({ test, meta, dashboard, onOpen }: { test: Test; meta: string; dashboard: string; onOpen: () => void }) {
   const metaId = `${cardId(test.id)}-meta`;
   const dashId = `${cardId(test.id)}-dashboard`;
@@ -70,9 +70,9 @@ export default function TestsPage({ me }: { me: Me }) {
   const [loadRound, setLoadRound] = useState(0);
   // The key whose editor is open, NEW for a new key, or null.
   const [openId, setOpenId] = useState<string | null>(null);
-  // IGNITE: an admin also sets what the dashboard needs from a key (skills, hands-on marks, roll number)
-  // at the end of the key's own editor.
-  const forDashboard = igniteOn(me) && me.user.role === 'admin';
+  // IGNITE: whoever edits a key, a teacher or an admin, also sets what the dashboard needs from it
+  // (hands-on marks, roll number, skills), right under the marks in the key's own editor.
+  const forDashboard = igniteOn(me);
   // Whether the open editor has unsaved changes, and whether it is saving or archiving.
   // Refs: they are only read when someone clicks.
   const dirtyRef = useRef(false);

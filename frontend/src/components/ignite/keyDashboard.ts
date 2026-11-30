@@ -1,4 +1,4 @@
-// IGNITE: what an admin says about an answer key for the dashboard. It is part of the key's own
+// IGNITE: what a teacher or an admin says about an answer key for the dashboard. It is part of the key's own
 // editor, under the marks, and saved with the key in one Save: the hands-on highest mark and pass
 // mark, whether the sheets have a roll number, and which skill each question tests. A skill is a name
 // and its question numbers ("3, 8-10, 12"), which is how the team's own answer key sheet lists them.

@@ -143,8 +143,9 @@ def number(value, what: str) -> float:
         abort(400, f"{what} must be a number")
 
 
-# What an answer key says for the dashboard. An admin sends these with the key itself (POST and PUT
-# /api/tests, one Save on the Answer keys screen) or alone (PUT /api/tests/<id>/ignite).
+# What an answer key says for the dashboard. Whoever edits the key, a teacher or an admin, sends these with
+# the key itself (POST and PUT /api/tests, one Save on the Answer keys screen) or alone (PUT
+# /api/tests/<id>/ignite).
 TEST_IGNITE_FIELDS = ("skill_map", "hands_on_max", "hands_on_pass", "roll_optional")
 
 

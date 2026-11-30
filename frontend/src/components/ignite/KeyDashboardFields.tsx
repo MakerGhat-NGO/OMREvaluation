@@ -1,4 +1,4 @@
-// IGNITE: part of an answer key's own editor, for admins, right under the marks. It says what the
+// IGNITE: part of an answer key's own editor, for teachers and admins, right under the marks. It says what the
 // dashboard needs from this key: the hands-on highest mark and pass mark (always shown, empty means
 // no hands-on mark), whether the sheets have a roll number, and which skill each question tests, with
 // a check that every question has one. The key's Save stores all of it together; nothing here saves
@@ -45,7 +45,7 @@ export default function KeyDashboardFields({ value, count, disabled, skillsProbl
           Hands-on marks, roll number and skills
         </h3>
         <p className="hint">
-          These feed the IGNITE dashboard. Only admins see this part of the key. It is saved with the key.
+          These feed the IGNITE dashboard. It is saved with the key.
         </p>
       </div>
 

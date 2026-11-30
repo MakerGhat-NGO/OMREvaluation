@@ -32,8 +32,8 @@ interface KeyEditorProps {
   usedBy?: KeyUse;
   /** A question can be given more than one right answer (IGNITE). */
   allowSeveral?: boolean;
-  /** IGNITE, for admins: the editor ends with what the dashboard needs from the key (skills, hands-on
-   *  marks, roll number), and Save stores it together with the key. */
+  /** IGNITE: the editor has what the dashboard needs from the key (skills, hands-on marks, roll number)
+   *  right under the marks, and Save stores it together with the key. */
   dashboard?: boolean;
   /** Tells the page whether there are unsaved changes, so it can ask before closing the editor. */
   onDirtyChange: (dirty: boolean) => void;
@@ -46,7 +46,7 @@ interface KeyEditorProps {
 }
 
 /** Where Save takes the person first: a field, the quick-fill box, the questions with no answer, or
- *  the dashboard settings at the end. */
+ *  the dashboard settings under the marks. */
 type Target = Problem['kind'] | 'fill';
 
 /** A form field: the label above, then the input, then an optional note and an error in words. */
@@ -137,7 +137,7 @@ export default function KeyEditor({
     });
   const errorFor = (kind: Problem['kind']) => shown.find(p => p.kind === kind)?.text;
   const missingProblem = errorFor('answers');
-  // The dashboard settings explain themselves where they are, at the end of the editor.
+  // The dashboard settings explain themselves where they are, under the marks.
   const otherProblems = shown.filter(p => p.kind !== 'answers' && p.kind !== 'skills' && p.kind !== 'handsOn');
   const stillCleared = cleared.filter(n => n <= draft.count && !draft.answers[qLabel(n)]);
   const use = ownUse ?? usedBy;
@@ -430,7 +430,7 @@ export default function KeyEditor({
         {marksField('marksBlank', 'Marks if blank', blankRef)}
       </div>
 
-      {/* IGNITE, admins only: right under the marks, where it is found without scrolling past the answers. */}
+      {/* IGNITE: right under the marks, where it is found without scrolling past the answers. */}
       {dashboard && (
         <KeyDashboardFields value={dash} count={draft.count} disabled={busy !== null} sectionRef={dashRef}
           skillsProblem={errorFor('skills')} handsOnProblem={errorFor('handsOn')}
