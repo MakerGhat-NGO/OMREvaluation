@@ -404,28 +404,28 @@ export default function EvaluatePage({ me }: { me: Me }) {
               )}
               <p className="hint font-normal">{batchHint}</p>
             </div>
-          </div>
 
-          {ignite && (
-            <section aria-labelledby="details-title" className="card flex flex-col gap-4">
-              <div className="flex flex-col gap-1">
-                <h2 id="details-title" className="section-title">Where the test was taken</h2>
-                <p className="hint">The district and the block are needed. They go with every sheet of this school.</p>
-              </div>
-              {/* The school is the one chosen above, so the list of schools shows only for a batch that has none or
-                  has several. More schools are added to a batch on its results page. */}
-              <DetailFields value={details} onChange={setDetails} places={places} stateId={stateId} disabled={locked}
-                showSchools={batchId !== '' && details.schools.length !== 1} />
-              {fromNamesText && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  <p className="hint min-w-0">The file names say: {fromNamesText}.</p>
-                  <button type="button" className="btn btn-secondary btn-small" onClick={useFromNames}>
-                    Use these
-                  </button>
+            {/* IGNITE: where and when the test was taken is in this card too, so the whole form is one. The school is
+                the one chosen above, so the list of schools shows only for a batch that has none or has several. More
+                schools are added to a batch on its results page. */}
+            {ignite && (
+              <>
+                <div role="group" aria-label="Where the test was taken" className="flex min-w-0 flex-col gap-4 md:col-span-2">
+                  <p className="hint">The district and the block are needed. They go with every sheet of this school.</p>
+                  <DetailFields value={details} onChange={setDetails} places={places} stateId={stateId} disabled={locked}
+                    showSchools={batchId !== '' && details.schools.length !== 1} />
                 </div>
-              )}
-            </section>
-          )}
+                {fromNamesText && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 md:col-span-2">
+                    <p className="hint min-w-0">The file names say: {fromNamesText}.</p>
+                    <button type="button" className="btn btn-secondary btn-small" onClick={useFromNames}>
+                      Use these
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
 
           <ScansCard files={files} locked={locked} finished={finished} drive={driveOf(me)} />
 

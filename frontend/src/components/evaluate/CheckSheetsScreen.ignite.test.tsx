@@ -115,6 +115,24 @@ test('the box is the school: the list names each school and its block, and a sub
   expect(screen.getByText('3 sheets from this school so far. These sheets are added to them.')).toBeInTheDocument();
 });
 
+test('one card holds the test, the state, the school and where and when the test was taken', async () => {
+  renderScreen();
+  const school = await screen.findByLabelText('School');
+  // The card has no role or label of its own: it is found from a box in it.
+  // eslint-disable-next-line testing-library/no-node-access
+  const card = school.closest('.card') as HTMLElement;
+  expect(within(card).getByText('Which test?')).toBeInTheDocument();
+  expect(within(card).getByText('State')).toBeInTheDocument();
+  const place = within(card).getByRole('group', { name: 'Where the test was taken' });
+  for (const label of [/^District/, /^Block/, /^Grade/, /^Cluster/]) {
+    expect(within(place).getByLabelText(label)).toBeInTheDocument();
+  }
+  expect(within(place).getByText('Date of the test')).toBeInTheDocument();
+  expect(within(place).getByText('The district and the block are needed. They go with every sheet of this school.')).toBeInTheDocument();
+  // There is no second card with a heading of its own.
+  expect(screen.queryByRole('heading', { name: 'Where the test was taken' })).toBeNull();
+});
+
 test('an older batch with no school typed is listed by its name', async () => {
   batchesOnServer = [madeBatch('b1', 'Lotus Primary School', { schools: [], school: '' })];
   renderScreen();
