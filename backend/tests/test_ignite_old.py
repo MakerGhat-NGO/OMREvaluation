@@ -415,6 +415,29 @@ def test_marathi_names_survive_the_database_and_the_downloads(client):
     assert "आशा पाटील" in csv_text and "जि.प. शाळा रामनगर" in csv_text
 
 
+def test_no_text_is_longer_than_its_column(app, tmp_path):
+    """SQLite takes any length, Azure SQL refuses the save: so every text of the sheet (and the file's name) is cut
+    to the length of its column. A sheet whose cells are all far too long loads, and nothing stored is too long."""
+    import sqlite3
+    from server.models import IgniteOldImport, IgniteOldRow
+
+    long = "x" * 600
+    listed = [lrow(long, long, long, long, long, long, long, "Female", "7", 3, 10, 12)]
+    answered = [arow(long, long, "7", ["A"] * 25, state=long, district=long, block=long, fellow=long, cluster1=long, scan=long)]
+    r = load(app.test_client(), workbook(list_rows=listed, answer_rows=answered), name=long + ".xlsx")
+    assert r.status_code == 200 and r.json["students"] == 1
+    db = sqlite3.connect(str(tmp_path / "test.db"))
+    checked = 0
+    for table in (IgniteOldRow, IgniteOldImport):
+        for column in table.__table__.columns:
+            length = getattr(column.type, "length", None)
+            if length:
+                longest = db.execute(f"select max(length({column.name})) from {table.__tablename__}").fetchone()[0] or 0
+                assert longest <= length, (table.__tablename__, column.name, longest, length)
+                checked += 1
+    assert checked >= 12                                                  # the text columns of both tables were looked at
+
+
 # ---- the download --------------------------------------------------------------------------------------
 
 def test_the_download_has_the_old_students_with_where_they_came_from(client, data):
