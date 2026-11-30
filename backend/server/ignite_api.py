@@ -11,8 +11,8 @@ from sqlalchemy.orm import selectinload
 from omr import needs_all, score_answers
 from .api import _BATCH_COUNTS, api, db, engine, now
 from .auth import require_admin, require_user
-from .ignite import (apply_test_ignite, clean_grade, clean_text, default_school, ignite_on, number, school_key, set_details,
-                     sheet_dict, student_grade, student_school)
+from .ignite import (apply_test_ignite, clean_grade, clean_text, default_school, ignite_on, name_as_school, number,
+                     school_key, set_details, sheet_dict, student_grade, student_school)
 from .ignite_feed import key, place_key
 from .models import Batch, IgniteBlock, IgniteDistrict, Sheet, State, Test, iso
 
@@ -99,11 +99,14 @@ def update_batch_details(batch_id):
 def list_places():
     """The districts, blocks, schools and grades typed on earlier batches, to suggest while a
     teacher types: the same school should be spelt the same way every time."""
-    rows = (db().query(Batch.state_id, Batch.district, Batch.block, Batch.school, Batch.schools_json, Batch.grade)
+    rows = (db().query(Batch.state_id, Batch.district, Batch.block, Batch.school, Batch.schools_json, Batch.grade,
+                       Batch.name)
             .filter(Batch.district.isnot(None)).distinct().all())
     found = set()
     for r in rows:
-        names = json.loads(r.schools_json) if r.schools_json else [r.school] if r.school else [""]
+        # A batch with no school typed has its name as its school (see name_as_school).
+        names = (json.loads(r.schools_json) if r.schools_json else [r.school] if r.school
+                 else name_as_school(r.name)) or [""]
         found |= {(r.state_id or "", r.district or "", r.block or "", name) for name in names}
     # The districts and blocks of the programme too, spelt as the dashboard has them, with the
     # status an admin gave each block (the form warns when a batch is for a Completed block), and

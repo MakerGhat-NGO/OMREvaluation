@@ -15,7 +15,8 @@ from werkzeug.exceptions import HTTPException
 from omr import ANY_ONE, key_letters, load_pages
 from .auth import require_admin, require_user
 from .ignite import (
-    TEST_IGNITE_FIELDS, apply_test_ignite, drive_setup, ignite_on, school_of, set_details, sheet_dict, student_grade,
+    TEST_IGNITE_FIELDS, apply_test_ignite, drive_setup, ignite_on, is_school_of, same_place, school_of, set_details,
+    sheet_dict, student_grade,
 )
 from .models import Batch, Sheet, State, Test, User, real_name
 
@@ -251,7 +252,10 @@ def list_batches():
 def create_batch():
     """Makes a batch for a test, filed under a state. A batch of that name (whatever its capitals)
     for the same test and state is answered with instead of being made again: sheets can be added
-    to a batch at any time, and one batch per school and class is the point."""
+    to a batch at any time, and one batch per school and class is the point. With IGNITE on a batch is
+    one school's (its name is the school): the same school, spelt any way, at the same district and
+    block, is the same batch while it has not been submitted. A school of that name in another block,
+    or at a place already submitted, gets a batch of its own."""
     body = request.get_json(force=True) or {}
     test = db().get(Test, body.get("test_id") or "") or abort(400, "test_id is required")
     if not test.answer_key:
@@ -264,7 +268,11 @@ def create_batch():
         state = db().get(State, body["state_id"]) or abort(400, "this state was not found")
     same = (db().query(Batch).options(*_BATCH_COUNTS)
             .filter(Batch.test_id == test.id, Batch.state_id == (state.id if state else None)).all())
-    if existing := next((b for b in same if b.name.lower() == name.lower()), None):
+    if ignite_on():
+        existing = next((b for b in same if not b.submitted_at and is_school_of(b, name) and same_place(b, body)), None)
+    else:
+        existing = next((b for b in same if b.name.lower() == name.lower()), None)
+    if existing:
         if ignite_on() and not existing.submitted_at:
             # School details typed with more sheets for a batch fill in what it did not have yet.
             set_details(existing, body, only_filled=True)

@@ -163,10 +163,14 @@ class Batch(Base):
 
     @property
     def schools(self) -> List[str]:
-        """The schools at this session; one for a batch from before the list, none when not typed."""
+        """The schools at this session; one for a batch from before the list. With none typed, and IGNITE
+        on, the batch's own name is its school (see name_as_school in ignite.py); with IGNITE off, none."""
         if self.schools_json:
             return json.loads(self.schools_json)
-        return [self.school] if self.school else []
+        if self.school:
+            return [self.school]
+        from .ignite import name_as_school
+        return name_as_school(self.name)
 
     def to_dict(self, with_counts: bool = True) -> dict:
         d = {"id": self.id, "test_id": self.test_id, "test_name": self.test.name if self.test else None,

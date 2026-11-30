@@ -380,8 +380,9 @@ def test_switched_off_a_key_takes_no_dashboard_settings(tmp_path):
 def test_a_batch_is_submitted_only_when_every_sheet_is_settled(client, teacher):
     t = make_test(client)
     state = make_state(client)
+    # "Batch 1" says no school (a name like "Ramnagar 7" would count as the school, see name_as_school).
     b = client.post("/api/batches", headers=teacher,
-                    json={"test_id": t["id"], "state_id": state["id"], "name": "Ramnagar 7"}).json
+                    json={"test_id": t["id"], "state_id": state["id"], "name": "Batch 1"}).json
     submit = lambda who=teacher: client.post(f"/api/batches/{b['id']}/submit", headers=who)   # noqa: E731
     assert "no sheets" in submit().json["error"]
 

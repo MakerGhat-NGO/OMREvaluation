@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional
 from urllib.parse import urlsplit
 
-from flask import abort, current_app, request
+from flask import abort, current_app, has_app_context, request
 
 from omr import is_right
 
@@ -97,6 +97,42 @@ def set_schools(batch, names: List[str]) -> None:
 
 def ignite_on() -> bool:
     return bool(getattr(current_app.extensions["settings"], "IGNITE_ENABLED", False))
+
+
+# A batch name that says nothing about a school: "Batch 1", "Testing", "Dummy 2", "Class 7A". The whole
+# name must be that; "Test School No. 3" is a school.
+_NOT_A_SCHOOL = re.compile(
+    r"^(?:(?:new\s+)?batch(?:es)?|test(?:ing)?|trial|demo|dummy|sample|untitled|class|grade|std\.?|standard)"
+    r"\b[\s.#_-]*\d{0,4}\s*[a-z]?$", re.I)
+
+
+def name_as_school(name) -> List[str]:
+    """IGNITE: a batch is one school's, so a batch with no school typed uses its own name as its school
+    (the fellows named their batches after the school). Nothing is written: a school typed later wins, and
+    with IGNITE off a batch has only the schools typed for it, as before. A name that says no school
+    ("Batch 1") gives none, so Submit still asks for one."""
+    if not (has_app_context() and ignite_on()):
+        return []
+    text = clean_text(name)
+    return [text] if school_key(text) and not _NOT_A_SCHOOL.match(text) else []
+
+
+def is_school_of(batch, name) -> bool:
+    """Is this the batch for that school? Its name, or its one school, is that school, spelt any way."""
+    k = school_key(name)
+    return bool(k) and (k == school_key(batch.name) or [school_key(s) for s in batch.schools] == [k])
+
+
+def same_place(batch, body: dict) -> bool:
+    """Is the batch at the place the body names? A district or block left empty on either side does not
+    count against it (an older batch has none), but two that differ do: a school of the same name in
+    another block is another school."""
+    from .ignite_feed import place_key   # late: ignite_feed imports this module
+    for field in ("district", "block"):
+        have, typed = place_key(getattr(batch, field, None)), place_key(body.get(field))
+        if have and typed and have != typed:
+            return False
+    return True
 
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
