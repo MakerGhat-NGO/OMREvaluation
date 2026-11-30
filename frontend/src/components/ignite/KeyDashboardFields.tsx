@@ -1,7 +1,8 @@
-// IGNITE: the last part of an answer key's own editor, for admins. It says what the dashboard needs
-// from this key: the hands-on challenge (total marks and passing marks), whether the sheets have a
-// roll number, and which skill each question tests, with a check that every question has one.
-// The key's Save stores all of it together; nothing here saves by itself.
+// IGNITE: part of an answer key's own editor, for admins, right under the marks. It says what the
+// dashboard needs from this key: the hands-on highest mark and pass mark (always shown, empty means
+// no hands-on mark), whether the sheets have a roll number, and which skill each question tests, with
+// a check that every question has one. The key's Save stores all of it together; nothing here saves
+// by itself.
 import classNames from 'classnames';
 import { RefObject, useEffect, useId, useState } from 'react';
 import { plural } from '../../lib/format';
@@ -40,41 +41,34 @@ export default function KeyDashboardFields({ value, count, disabled, skillsProbl
   return (
     <section ref={sectionRef} aria-labelledby={id('title')} className="flex scroll-mt-4 flex-col gap-5 border-t border-line pt-5">
       <div className="flex flex-col gap-1">
-        <h3 id={id('title')} className="m-0 font-sans text-[17px] font-semibold leading-7 text-ink">For the dashboard</h3>
+        <h3 id={id('title')} className="m-0 font-sans text-[17px] font-semibold leading-7 text-ink">
+          Hands-on marks, roll number and skills
+        </h3>
         <p className="hint">
-          Only admins see this. The IGNITE dashboard shows each student's score for every skill and for the hands-on
-          challenge. It is saved with the key.
+          These feed the IGNITE dashboard. Only admins see this part of the key. It is saved with the key.
         </p>
       </div>
 
-      <div className="flex flex-col gap-3">
-        <label className={checkboxLabel}>
-          <input type="checkbox" className="h-6 w-6 shrink-0 accent-brand" checked={value.handsOn} disabled={disabled}
-            onChange={e => onChange({ handsOn: e.target.checked })} />
-          Students also do a hands-on challenge
-        </label>
-        {value.handsOn && (
-          <div className="grid grid-cols-1 gap-3 sm:max-w-[560px] sm:grid-cols-2">
-            <label className="field min-w-0">
-              <span>Total marks <span className="field-note">(the most one student can score)</span></span>
-              <input className="input" type="text" inputMode="decimal" maxLength={6} autoComplete="off" value={value.handsOnMax}
-                disabled={disabled} aria-invalid={handsOnProblem ? true : undefined}
-                onChange={e => onChange({ handsOnMax: e.target.value })} />
-            </label>
-            <label className="field min-w-0">
-              <span>Passing marks <span className="field-note">(the least to write the test; may be empty)</span></span>
-              <input className="input" type="text" inputMode="decimal" maxLength={6} autoComplete="off" value={value.handsOnPass}
-                disabled={disabled} placeholder="e.g. 3" aria-invalid={handsOnProblem ? true : undefined}
-                onChange={e => onChange({ handsOnPass: e.target.value })} />
-            </label>
-          </div>
-        )}
+      <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-1 gap-3 sm:max-w-[640px] sm:grid-cols-2">
+          <label className="field min-w-0">
+            <span>Hands-on highest mark <span className="field-note">(the most one student can get)</span></span>
+            <input className="input" type="text" inputMode="decimal" maxLength={6} autoComplete="off" value={value.handsOnMax}
+              disabled={disabled} placeholder="e.g. 5" aria-invalid={handsOnProblem ? true : undefined}
+              onChange={e => onChange({ handsOnMax: e.target.value })} />
+          </label>
+          <label className="field min-w-0">
+            <span>Hands-on pass mark <span className="field-note">(the least to write the test)</span></span>
+            <input className="input" type="text" inputMode="decimal" maxLength={6} autoComplete="off" value={value.handsOnPass}
+              disabled={disabled} placeholder="e.g. 3" aria-invalid={handsOnProblem ? true : undefined}
+              onChange={e => onChange({ handsOnPass: e.target.value })} />
+          </label>
+        </div>
         {handsOnProblem && <Notice tone="error">{handsOnProblem}</Notice>}
-        {!value.handsOn && (
-          <p className="hint">
-            The teacher then types no activity score beside each student. Tick it when the students get one.
-          </p>
-        )}
+        <p className="hint">
+          Leave both empty if the students get no hands-on mark. With a highest mark, the teacher types each student's
+          activity score in Results, out of this mark.
+        </p>
       </div>
 
       <div className="flex flex-col gap-1">

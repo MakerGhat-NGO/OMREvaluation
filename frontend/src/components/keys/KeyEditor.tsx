@@ -430,6 +430,13 @@ export default function KeyEditor({
         {marksField('marksBlank', 'Marks if blank', blankRef)}
       </div>
 
+      {/* IGNITE, admins only: right under the marks, where it is found without scrolling past the answers. */}
+      {dashboard && (
+        <KeyDashboardFields value={dash} count={draft.count} disabled={busy !== null} sectionRef={dashRef}
+          skillsProblem={errorFor('skills')} handsOnProblem={errorFor('handsOn')}
+          onChange={patch => setDash(d => ({ ...d, ...patch }))} />
+      )}
+
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
           <h3 id={id('answers')} className="m-0 font-sans text-[17px] font-semibold leading-7 text-ink">Correct answers</h3>
@@ -478,12 +485,6 @@ export default function KeyEditor({
         <AnswerGrid containerRef={gridRef} count={draft.count} options={draft.options} answers={draft.answers}
           showMissing={triedSave} allowSeveral={allowSeveral} onChange={setAnswer} labelledBy={id('answers')} />
       </div>
-
-      {dashboard && (
-        <KeyDashboardFields value={dash} count={draft.count} disabled={busy !== null} sectionRef={dashRef}
-          skillsProblem={errorFor('skills')} handsOnProblem={errorFor('handsOn')}
-          onChange={patch => setDash(d => ({ ...d, ...patch }))} />
-      )}
 
       {otherProblems.length > 0 && (
         <Notice key={round} tone="error">

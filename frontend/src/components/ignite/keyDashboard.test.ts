@@ -1,6 +1,7 @@
 import { Test } from '../../lib/api';
 import {
-  dashboardFrom, dashboardPayload, dashboardProblem, rangesText, rowsOf, sameDashboard, skillCheck, skillMapOf, skillsGap,
+  dashboardFrom, dashboardPayload, dashboardProblem, dashboardSummary, rangesText, rowsOf, sameDashboard, skillCheck,
+  skillMapOf,
 } from './keyDashboard';
 
 const key: Test = {
@@ -17,20 +18,20 @@ test('the questions of a skill are listed as ranges, like the team\'s own sheet'
   expect(rowsOf(null)).toEqual([{ name: '', questions: '' }]);
 });
 
-test('a key starts as it is stored, and a new hands-on challenge starts with 3 of 5', () => {
-  expect(dashboardFrom(null)).toMatchObject({ handsOn: false, handsOnMax: '5', handsOnPass: '3', rollOptional: false });
+test('a key starts as it is stored, and a new key has no hands-on mark', () => {
+  expect(dashboardFrom(null)).toMatchObject({ handsOnMax: '', handsOnPass: '', rollOptional: false });
   expect(dashboardFrom({ ...key, hands_on_max: 10, hands_on_pass: 4, roll_optional: true }))
-    .toMatchObject({ handsOn: true, handsOnMax: '10', handsOnPass: '4', rollOptional: true });
-  // A stored challenge without a pass mark stays without one.
-  expect(dashboardFrom({ ...key, hands_on_max: 5, hands_on_pass: null })).toMatchObject({ handsOn: true, handsOnPass: '' });
+    .toMatchObject({ handsOnMax: '10', handsOnPass: '4', rollOptional: true });
+  // A stored hands-on mark without a pass mark stays without one.
+  expect(dashboardFrom({ ...key, hands_on_max: 5, hands_on_pass: null })).toMatchObject({ handsOnMax: '5', handsOnPass: '' });
 });
 
-test('boxes that are not used do not make the settings different', () => {
+test('an empty skill row does not make the settings different', () => {
   const same = dashboardFrom(key);
   expect(sameDashboard(same, { ...same, rows: [...same.rows, { name: ' ', questions: '' }] })).toBe(true);
-  // The marks of a hands-on challenge that is off are not used.
-  expect(sameDashboard(same, { ...same, handsOnMax: '9', handsOnPass: '' })).toBe(true);
-  expect(sameDashboard(same, { ...same, handsOn: true })).toBe(false);
+  expect(sameDashboard(same, { ...same, handsOnMax: ' ' })).toBe(true);
+  expect(sameDashboard(same, { ...same, handsOnMax: '5' })).toBe(false);
+  expect(sameDashboard(same, { ...same, handsOnPass: '3' })).toBe(false);
   expect(sameDashboard(same, { ...same, rollOptional: true })).toBe(false);
   expect(sameDashboard(same, { ...same, rows: [{ name: 'Logic', questions: '1-3' }, { name: 'Data', questions: '4' }] })).toBe(false);
 });
@@ -40,26 +41,29 @@ test('says what is wrong, and where', () => {
   expect(dashboardProblem(d, 6)).toBeNull();
   expect(dashboardProblem({ ...d, rows: [{ name: 'Logic', questions: '1-9' }] }, 6))
     .toEqual({ part: 'skills', text: 'The questions of "Logic" must be numbers from 1 to 6, like 3, 8-10, 12.' });
-  expect(dashboardProblem({ ...d, handsOn: true, handsOnMax: 'lots' }, 6)?.part).toBe('handsOn');
-  expect(dashboardProblem({ ...d, handsOn: true, handsOnMax: '0' }, 6)?.part).toBe('handsOn');
-  expect(dashboardProblem({ ...d, handsOn: true, handsOnMax: '5', handsOnPass: '6' }, 6))
-    .toEqual({ part: 'handsOn', text: 'The passing marks must be more than 0 and at most 5, or left empty.' });
-  // No pass mark is fine, and the marks of a challenge that is off are not looked at.
-  expect(dashboardProblem({ ...d, handsOn: true, handsOnMax: '5', handsOnPass: '' }, 6)).toBeNull();
-  expect(dashboardProblem({ ...d, handsOn: false, handsOnMax: 'lots' }, 6)).toBeNull();
+  expect(dashboardProblem({ ...d, handsOnMax: 'lots' }, 6)?.part).toBe('handsOn');
+  expect(dashboardProblem({ ...d, handsOnMax: '0' }, 6)?.part).toBe('handsOn');
+  expect(dashboardProblem({ ...d, handsOnMax: '5', handsOnPass: '6' }, 6))
+    .toEqual({ part: 'handsOn', text: 'The hands-on pass mark must be more than 0 and at most 5, or empty.' });
+  // A pass mark needs a highest mark to be out of.
+  expect(dashboardProblem({ ...d, handsOnMax: '', handsOnPass: '3' }, 6))
+    .toEqual({ part: 'handsOn', text: 'Type the hands-on highest mark first, or empty the pass mark.' });
+  // No pass mark is fine, and so is no hands-on mark at all.
+  expect(dashboardProblem({ ...d, handsOnMax: '5', handsOnPass: '' }, 6)).toBeNull();
+  expect(dashboardProblem({ ...d, handsOnMax: '', handsOnPass: '' }, 6)).toBeNull();
   expect(skillMapOf([{ name: 'Logic', questions: '1' }, { name: 'logic', questions: '2' }], 6))
     .toEqual({ problem: '"logic" is there twice. Put its questions in one row.' });
 });
 
 test('what is sent with the key', () => {
   const d = dashboardFrom(key);
-  expect(dashboardPayload({ ...d, handsOn: true, handsOnMax: '5', handsOnPass: '3', rollOptional: true }, 6)).toEqual({
+  expect(dashboardPayload({ ...d, handsOnMax: '5', handsOnPass: '3', rollOptional: true }, 6)).toEqual({
     skill_map: { q1: 'Logic', q2: 'Logic', q3: 'Logic', q4: 'Data', q6: 'Data' },
     hands_on_max: 5, hands_on_pass: 3, roll_optional: true,
   });
-  // Challenge off: no marks go, whatever the boxes hold.
-  expect(dashboardPayload({ ...d, handsOn: false, handsOnMax: '9' }, 6)).toMatchObject({ hands_on_max: null, hands_on_pass: null });
-  expect(dashboardPayload({ ...d, handsOn: true, handsOnMax: '5', handsOnPass: ' ' }, 6)).toMatchObject({ hands_on_max: 5, hands_on_pass: null });
+  // No highest mark: no hands-on marks go at all, whatever the pass box holds.
+  expect(dashboardPayload({ ...d, handsOnMax: '', handsOnPass: '3' }, 6)).toMatchObject({ hands_on_max: null, hands_on_pass: null });
+  expect(dashboardPayload({ ...d, handsOnMax: '5', handsOnPass: ' ' }, 6)).toMatchObject({ hands_on_max: 5, hands_on_pass: null });
 });
 
 test('checks that every question has a skill', () => {
@@ -69,10 +73,14 @@ test('checks that every question has a skill', () => {
   expect(skillCheck([{ name: 'Logic', questions: '1-9' }], 6)).toBeNull();
 });
 
-test('a stored key says what it lacks for the dashboard', () => {
-  expect(skillsGap(key)).toBe('1 question without a skill');
-  expect(skillsGap({ ...key, skill_map: {} })).toBe('No skills set for the dashboard');
-  expect(skillsGap({ ...key, skill_map: undefined })).toBe('No skills set for the dashboard');
-  expect(skillsGap({ ...key, skill_map: { q1: 'A', q2: 'A', q3: 'A', q4: 'A', q5: 'A', q6: 'A' } })).toBe('');
-  expect(skillsGap({ ...key, skill_map: { q1: 'A', q2: 'A' } })).toBe('4 questions without a skill');
+test('a stored key says what it has for the dashboard, in one line', () => {
+  expect(dashboardSummary(key)).toBe('No hands-on mark · 2 skills, 1 question without one');
+  expect(dashboardSummary({ ...key, hands_on_max: 5, hands_on_pass: 3, roll_optional: true }))
+    .toBe('Hands-on highest mark 5, pass mark 3 · 2 skills, 1 question without one · no roll number');
+  expect(dashboardSummary({ ...key, hands_on_max: 5, hands_on_pass: null, skill_map: {} }))
+    .toBe('Hands-on highest mark 5, no pass mark · no skills set');
+  expect(dashboardSummary({ ...key, skill_map: undefined })).toBe('No hands-on mark · no skills set');
+  expect(dashboardSummary({ ...key, skill_map: { q1: 'A', q2: 'A', q3: 'A', q4: 'A', q5: 'A', q6: 'A' } }))
+    .toBe('No hands-on mark · 1 skill, every question has one');
+  expect(dashboardSummary({ ...key, skill_map: { q1: 'A', q2: 'A' } })).toBe('No hands-on mark · 1 skill, 4 questions without one');
 });

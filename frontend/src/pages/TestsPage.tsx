@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { IconPencil, IconPlus, IconRefresh } from '../components/Icons';
 import { problemFromError } from '../components/keys/answerKey';
-import { skillsGap } from '../components/ignite/keyDashboard';
+import { dashboardSummary } from '../components/ignite/keyDashboard';
 import KeyEditor, { LEAVE_MESSAGE } from '../components/keys/KeyEditor';
 import { KeyUse, Usage, usageFrom, usageOf, usedByText } from '../components/keys/usage';
 import TestsSkeleton from '../components/skeletons/TestsSkeleton';
@@ -36,17 +36,22 @@ function keyMeta(t: Test, use: KeyUse | undefined, me: Me): string {
   return parts.join(' · ');
 }
 
-/** `gap` (IGNITE, admins): what the key still lacks for the dashboard, in words, or ''. */
-function KeyCard({ test, meta, gap, onOpen }: { test: Test; meta: string; gap: string; onOpen: () => void }) {
+/** `dashboard` (IGNITE, admins): the key's hands-on marks, skills and roll-number setting in one line. */
+function KeyCard({ test, meta, dashboard, onOpen }: { test: Test; meta: string; dashboard: string; onOpen: () => void }) {
   const metaId = `${cardId(test.id)}-meta`;
+  const dashId = `${cardId(test.id)}-dashboard`;
   return (
-    <button id={cardId(test.id)} type="button" onClick={onOpen} aria-label={`Edit ${test.name}`} aria-describedby={metaId}
+    <button id={cardId(test.id)} type="button" onClick={onOpen} aria-label={`Edit ${test.name}`}
+      aria-describedby={dashboard ? `${metaId} ${dashId}` : metaId}
       className="flex min-h-[72px] w-full items-center gap-3.5 rounded-2xl border border-line bg-white px-5 py-4 text-left transition-colors hover:border-brand">
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="font-display text-[19px] font-semibold leading-7 text-heading [overflow-wrap:anywhere]">{test.name}</span>
-        <span id={metaId} className="text-[15px] leading-[22px] text-muted [overflow-wrap:anywhere]">
-          {meta}{gap && ` · ${gap}`}
-        </span>
+        <span id={metaId} className="text-[15px] leading-[22px] text-muted [overflow-wrap:anywhere]">{meta}</span>
+        {dashboard && (
+          <span id={dashId} className="text-[15px] leading-[22px] text-muted [overflow-wrap:anywhere]">
+            For the dashboard: {dashboard}
+          </span>
+        )}
       </span>
       <span className="inline-flex shrink-0 items-center gap-1.5 text-[15px] font-semibold text-brand">
         <IconPencil size={20} />
@@ -204,7 +209,7 @@ export default function TestsPage({ me }: { me: Me }) {
               {openId === t.id
                 ? editorFor(t)
                 : (
-                  <KeyCard test={t} meta={keyMeta(t, usageFor(t), me)} gap={forDashboard ? skillsGap(t) : ''}
+                  <KeyCard test={t} meta={keyMeta(t, usageFor(t), me)} dashboard={forDashboard ? dashboardSummary(t) : ''}
                     onOpen={() => openEditor(t.id)} />
                 )}
             </li>

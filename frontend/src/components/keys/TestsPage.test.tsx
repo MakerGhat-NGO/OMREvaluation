@@ -548,51 +548,57 @@ test('when the keys cannot be loaded, says so and can try again', async () => {
 
 // ---- IGNITE: the dashboard settings are part of the key ----------------------------------------
 
+const SECTION = 'Hands-on marks, roll number and skills';
+
 test('only an admin with IGNITE on finds the dashboard settings', async () => {
   const first = renderPage();
   userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
-  expect(screen.queryByRole('region', { name: 'For the dashboard' })).not.toBeInTheDocument();
-  expect(screen.queryByText(/without a skill|No skills set/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: SECTION })).not.toBeInTheDocument();
+  expect(screen.queryByText(/For the dashboard/)).not.toBeInTheDocument();
   first.unmount();
 
   renderPage('/tests', { ...admin, features: { ignite: false } });
   userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
-  expect(screen.queryByRole('region', { name: 'For the dashboard' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: SECTION })).not.toBeInTheDocument();
 });
 
-test('an admin finds the settings at the end of the key, and sees which keys still lack skills', async () => {
-  tests[0] = { ...tests[0], skill_map: { q1: 'Logic', q2: 'Logic', q3: 'Data' } };
+test('an admin finds the settings under the marks, always shown, and each card says what the key has', async () => {
+  tests[0] = { ...tests[0], skill_map: { q1: 'Logic', q2: 'Logic', q3: 'Data' }, hands_on_max: 5, hands_on_pass: 3 };
   renderPage('/tests', admin);
-  // Nothing sits under the key cards: the card itself says what is missing.
-  expect(await screen.findByText(/^5 questions · used by 2 batches · made by Asha on 1 Oct · 2 questions without a skill/)).toBeInTheDocument();
-  expect(screen.getByText(/^50 questions · not used yet · made by Ravi on 15 Jun · No skills set for the dashboard/)).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /^For the dashboard/ })).not.toBeInTheDocument();
+  // The card says it without opening the key.
+  expect(await screen.findByText('For the dashboard: Hands-on highest mark 5, pass mark 3 · 2 skills, 2 questions without one'))
+    .toBeInTheDocument();
+  expect(screen.getByText('For the dashboard: No hands-on mark · no skills set')).toBeInTheDocument();
 
   userEvent.click(card(ENDLINE));
-  const section = screen.getByRole('region', { name: 'For the dashboard' });
-  // The Save buttons come after it, so it is the last part of the key.
-  expect(section.compareDocumentPosition(screen.getByRole('button', { name: 'Save' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  const section = screen.getByRole('region', { name: SECTION });
+  // Under the marks and before the answers: found without scrolling past the grid.
+  expect(screen.getByLabelText('Marks if blank').compareDocumentPosition(section)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(section.compareDocumentPosition(screen.getByRole('button', { name: 'Question 1: A' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // The boxes are there at once, with what the key has.
+  expect(within(section).getByLabelText(/^Hands-on highest mark/)).toHaveValue('5');
+  expect(within(section).getByLabelText(/^Hands-on pass mark/)).toHaveValue('3');
   expect(within(section).getByText('3 of 5 questions have a skill')).toHaveClass('tone-check');
   expect(within(section).getByText(/Without a skill: 4, 5\./)).toBeInTheDocument();
   expect(within(section).getByText('Logic (1-2) · Data (3)')).toBeInTheDocument();
   expect(within(section).getByRole('checkbox', { name: 'These sheets have no roll number' })).not.toBeChecked();
-  expect(within(section).getByRole('checkbox', { name: 'Students also do a hands-on challenge' })).not.toBeChecked();
-  expect(within(section).queryByLabelText(/^Total marks/)).not.toBeInTheDocument();
+});
+
+test('a key with no hands-on mark still shows both boxes, empty', async () => {
+  renderPage('/tests', admin);
+  userEvent.click(await screen.findByRole('button', { name: `Edit ${BASELINE}` }));
+  const section = screen.getByRole('region', { name: SECTION });
+  expect(within(section).getByLabelText(/^Hands-on highest mark/)).toHaveValue('');
+  expect(within(section).getByLabelText(/^Hands-on pass mark/)).toHaveValue('');
 });
 
 test('one Save stores the key with its hands-on marks, roll number and skills', async () => {
   renderPage('/tests', admin);
   userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
-  const section = screen.getByRole('region', { name: 'For the dashboard' });
+  const section = screen.getByRole('region', { name: SECTION });
 
-  userEvent.click(within(section).getByRole('checkbox', { name: 'Students also do a hands-on challenge' }));
-  // The team's marks to start with: 3 of 5.
-  expect(within(section).getByLabelText(/^Total marks/)).toHaveValue('5');
-  expect(within(section).getByLabelText(/^Passing marks/)).toHaveValue('3');
-  userEvent.clear(within(section).getByLabelText(/^Total marks/));
-  userEvent.type(within(section).getByLabelText(/^Total marks/), '10');
-  userEvent.clear(within(section).getByLabelText(/^Passing marks/));
-  userEvent.type(within(section).getByLabelText(/^Passing marks/), '4');
+  userEvent.type(within(section).getByLabelText(/^Hands-on highest mark/), '10');
+  userEvent.type(within(section).getByLabelText(/^Hands-on pass mark/), '4');
   userEvent.click(within(section).getByRole('checkbox', { name: 'These sheets have no roll number' }));
 
   userEvent.click(within(section).getByRole('button', { name: 'Set the skills' }));
@@ -610,8 +616,9 @@ test('one Save stores the key with its hands-on marks, roll number and skills', 
     skill_map: { q1: 'Logic', q2: 'Logic', q3: 'Logic', q4: 'Logic', q5: 'Logic' },
     hands_on_max: 10, hands_on_pass: 4, roll_optional: true,
   });
-  // The key now has all it needs: its card says nothing is missing.
-  expect(await screen.findByText(/^5 questions · used by 2 batches · made by Asha on 1 Oct$/)).toBeInTheDocument();
+  // The key now has all it needs: its card says so.
+  expect(await screen.findByText('For the dashboard: Hands-on highest mark 10, pass mark 4 · 1 skill, every question has one · no roll number'))
+    .toBeInTheDocument();
 });
 
 test('a new key is made with its settings in the same request', async () => {
@@ -644,16 +651,22 @@ test('a teacher\'s save sends the key only', async () => {
 test('a problem with the settings is said where they are, and nothing is saved', async () => {
   renderPage('/tests', admin);
   userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
-  const section = screen.getByRole('region', { name: 'For the dashboard' });
-  userEvent.click(within(section).getByRole('checkbox', { name: 'Students also do a hands-on challenge' }));
-  userEvent.clear(within(section).getByLabelText(/^Passing marks/));
-  userEvent.type(within(section).getByLabelText(/^Passing marks/), '9');
+  const section = screen.getByRole('region', { name: SECTION });
+  userEvent.type(within(section).getByLabelText(/^Hands-on highest mark/), '5');
+  userEvent.type(within(section).getByLabelText(/^Hands-on pass mark/), '9');
   userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect(within(section).getByRole('alert')).toHaveTextContent('The passing marks must be more than 0 and at most 5, or left empty.');
+  expect(within(section).getByRole('alert')).toHaveTextContent('The hands-on pass mark must be more than 0 and at most 5, or empty.');
   expect(writes()).toHaveLength(0);
   // It goes by itself once it is fixed.
-  userEvent.clear(within(section).getByLabelText(/^Passing marks/));
-  userEvent.type(within(section).getByLabelText(/^Passing marks/), '3');
+  userEvent.clear(within(section).getByLabelText(/^Hands-on pass mark/));
+  userEvent.type(within(section).getByLabelText(/^Hands-on pass mark/), '3');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+  // A pass mark with no highest mark to be out of.
+  userEvent.clear(within(section).getByLabelText(/^Hands-on highest mark/));
+  userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(within(section).getByRole('alert')).toHaveTextContent('Type the hands-on highest mark first, or empty the pass mark.');
+  userEvent.clear(within(section).getByLabelText(/^Hands-on pass mark/));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
   // A skill on a question the key does not have is shown with the skills open.
@@ -673,7 +686,7 @@ test('a change to the settings alone is an unsaved change', async () => {
   userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(confirm).not.toHaveBeenCalled();
   userEvent.click(card(ENDLINE));
-  userEvent.click(screen.getByRole('checkbox', { name: 'These sheets have no roll number' }));
+  userEvent.type(screen.getByLabelText(/^Hands-on highest mark/), '5');
   userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(confirm).toHaveBeenCalledWith(LEAVE);
   expect(screen.getByRole('heading', { name: ENDLINE })).toBeInTheDocument();

@@ -1,8 +1,7 @@
 // IGNITE: what an admin says about an answer key for the dashboard. It is part of the key's own
-// editor, at the end, and saved with the key in one Save: which skill each question tests, whether
-// students also do a hands-on challenge (out of how many marks, and the passing marks) and whether
-// the sheets have a roll number. A skill is a name and its question numbers ("3, 8-10, 12"), which is
-// how the team's own answer key sheet lists them.
+// editor, under the marks, and saved with the key in one Save: the hands-on highest mark and pass
+// mark, whether the sheets have a roll number, and which skill each question tests. A skill is a name
+// and its question numbers ("3, 8-10, 12"), which is how the team's own answer key sheet lists them.
 import { Test } from '../../lib/api';
 import { fmtScore, plural } from '../../lib/format';
 
@@ -11,10 +10,9 @@ export interface SkillRow { name: string; questions: string; }
 /** The dashboard settings of a key while they are being edited; the numbers are as typed. */
 export interface KeyDashboard {
   rows: SkillRow[];
-  /** Students also do a hands-on challenge, marked out of handsOnMax. */
-  handsOn: boolean;
+  /** The hands-on highest mark: the most one student can score. Empty means students get no hands-on mark. */
   handsOnMax: string;
-  /** The passing marks: the least score that lets a student write the test. May be empty. */
+  /** The hands-on pass mark: the least score that lets a student write the test. May be empty; needs a highest mark. */
   handsOnPass: string;
   /** The sheets of this test have no roll number. */
   rollOptional: boolean;
@@ -45,25 +43,21 @@ export function rowsOf(test: Test | null): SkillRow[] {
   return rows.length ? rows : [{ name: '', questions: '' }];
 }
 
-/** The settings a stored key has, or the usual start for a new one. */
+/** The settings a stored key has, or empty ones for a new key. */
 export function dashboardFrom(test: Test | null): KeyDashboard {
-  const max = test?.hands_on_max;
   return {
     rows: rowsOf(test),
-    handsOn: max != null,
-    // A new hands-on challenge starts with the team's marks: 3 of 5 (the call on 25 November).
-    handsOnMax: max != null ? String(max) : '5',
-    handsOnPass: test?.hands_on_pass != null ? String(test.hands_on_pass) : max == null ? '3' : '',
+    handsOnMax: test?.hands_on_max != null ? String(test.hands_on_max) : '',
+    handsOnPass: test?.hands_on_pass != null ? String(test.hands_on_pass) : '',
     rollOptional: !!test?.roll_optional,
   };
 }
 
-/** True when both would save the same settings. Boxes that are not used (the marks of a hands-on
- *  challenge that is off, an empty skill row) do not count. */
+/** True when both would save the same settings. An empty skill row does not count. */
 export function sameDashboard(a: KeyDashboard, b: KeyDashboard): boolean {
   const used = (d: KeyDashboard) => JSON.stringify([
     d.rows.map(r => [r.name.replace(/\s+/g, ' ').trim(), r.questions.replace(/\s+/g, ' ').trim()]).filter(r => r[0] || r[1]),
-    d.handsOn, d.handsOn ? d.handsOnMax.trim() : '', d.handsOn ? d.handsOnPass.trim() : '', d.rollOptional,
+    d.handsOnMax.trim(), d.handsOnPass.trim(), d.rollOptional,
   ]);
   return used(a) === used(b);
 }
@@ -127,14 +121,19 @@ export type DashboardPart = 'skills' | 'handsOn';
 export function dashboardProblem(d: KeyDashboard, questionCount: number): { part: DashboardPart; text: string } | null {
   const skills = skillMapOf(d.rows, questionCount);
   if ('problem' in skills) return { part: 'skills', text: skills.problem };
-  if (!d.handsOn) return null;
+  const typedMax = d.handsOnMax.trim() !== '';
+  const typedPass = d.handsOnPass.trim() !== '';
+  if (!typedMax && typedPass) {
+    return { part: 'handsOn', text: 'Type the hands-on highest mark first, or empty the pass mark.' };
+  }
+  if (!typedMax) return null;
   const most = Number(d.handsOnMax);
-  if (d.handsOnMax.trim() === '' || Number.isNaN(most) || most <= 0 || most > 1000) {
-    return { part: 'handsOn', text: 'The total marks of the hands-on challenge must be a number from 1 to 1000.' };
+  if (Number.isNaN(most) || most <= 0 || most > 1000) {
+    return { part: 'handsOn', text: 'The hands-on highest mark must be a number from 1 to 1000, or empty if there is no hands-on mark.' };
   }
   const least = Number(d.handsOnPass);
-  if (d.handsOnPass.trim() !== '' && (Number.isNaN(least) || least <= 0 || least > most)) {
-    return { part: 'handsOn', text: `The passing marks must be more than 0 and at most ${fmtScore(most)}, or left empty.` };
+  if (typedPass && (Number.isNaN(least) || least <= 0 || least > most)) {
+    return { part: 'handsOn', text: `The hands-on pass mark must be more than 0 and at most ${fmtScore(most)}, or empty.` };
   }
   return null;
 }
@@ -142,19 +141,31 @@ export function dashboardProblem(d: KeyDashboard, questionCount: number): { part
 /** What goes to the server with the key (see PUT /api/tests/:id). Only after dashboardProblem found nothing. */
 export function dashboardPayload(d: KeyDashboard, questionCount: number) {
   const skills = skillMapOf(d.rows, questionCount);
+  const hasMax = d.handsOnMax.trim() !== '';
   return {
     skill_map: 'map' in skills ? skills.map : {},
-    hands_on_max: d.handsOn ? Number(d.handsOnMax) : null,
-    hands_on_pass: d.handsOn && d.handsOnPass.trim() !== '' ? Number(d.handsOnPass) : null,
+    hands_on_max: hasMax ? Number(d.handsOnMax) : null,
+    hands_on_pass: hasMax && d.handsOnPass.trim() !== '' ? Number(d.handsOnPass) : null,
     roll_optional: d.rollOptional,
   };
 }
 
-/** What a stored key still lacks for the dashboard's skill scores, in words; '' when every question has a skill. */
-export function skillsGap(test: Test): string {
+/** What a stored key has for the dashboard, in one line for its card:
+ *  "Hands-on highest mark 5, pass mark 3 · 6 skills, every question has one · no roll number". */
+export function dashboardSummary(test: Test): string {
+  const parts: string[] = [];
+  if (test.hands_on_max == null) parts.push('No hands-on mark');
+  else {
+    parts.push(`Hands-on highest mark ${fmtScore(test.hands_on_max)}, `
+      + (test.hands_on_pass != null ? `pass mark ${fmtScore(test.hands_on_pass)}` : 'no pass mark'));
+  }
+  const skills = new Set(Object.values(test.skill_map || {}));
   let covered = 0;
   for (let n = 1; n <= test.question_count; n++) if (test.skill_map?.[`q${n}`]) covered++;
-  if (covered === 0) return 'No skills set for the dashboard';
   const without = test.question_count - covered;
-  return without > 0 ? `${plural(without, 'question')} without a skill` : '';
+  if (covered === 0) parts.push('no skills set');
+  else if (without === 0) parts.push(`${plural(skills.size, 'skill')}, every question has one`);
+  else parts.push(`${plural(skills.size, 'skill')}, ${plural(without, 'question')} without one`);
+  if (test.roll_optional) parts.push('no roll number');
+  return parts.join(' · ');
 }
