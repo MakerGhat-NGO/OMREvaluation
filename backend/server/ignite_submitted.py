@@ -301,8 +301,11 @@ def options_of(rows: List[dict]) -> dict:
             schools.setdefault(school_key(r["school"]), r["school"])
         if r["fellow_email"] or r["fellow"]:
             # An account is chosen by its email; a fellow only the old sheet names, by the name.
-            fellows.setdefault(r["fellow_email"].lower() or key(r["fellow"]),
-                               {"email": r["fellow_email"] or r["fellow"], "name": r["fellow"]})
+            # With the students each one assessed (papers left out not counted), so the admin sees who did how many.
+            f = fellows.setdefault(r["fellow_email"].lower() or key(r["fellow"]),
+                                   {"email": r["fellow_email"] or r["fellow"], "name": r["fellow"], "students": 0})
+            if not r["left_out"]:
+                f["students"] += 1
         if r["grade"]:
             grades.add(r["grade"])
     return {"districts": sorted(districts.values(), key=str.lower),

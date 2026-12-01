@@ -192,6 +192,7 @@ def test_the_sessions_and_the_strip_of_numbers(client, data):
     assert [b["block"] for b in options["blocks"]] == ["Dindori", "Yeola"]
     assert options["schools"] == ["ZP Kesarwadi", "ZP Ramnagar"]
     assert [f["name"] for f in options["fellows"]] == ["Admin", "Teacher"]
+    assert sum(f["students"] for f in options["fellows"]) == 4   # how many students each one assessed
     assert options["days"] == {"first": "2026-11-02", "last": "2026-11-04"}
     # The filters apply to the sessions too, but the boxes keep offering everything.
     r = client.get(f"{BASE}/sessions?block=Yeola", headers=ADMIN).json

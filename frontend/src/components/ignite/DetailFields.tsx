@@ -62,7 +62,7 @@ function SchoolsField({ value, options, disabled, className, onChange }: {
 }
 
 export default function DetailFields({ value, onChange, places, stateId, disabled, oneColumn, showSchools = true,
-  showCluster = false, part = 'all', needed = false, keyGrade }: {
+  showCluster = false, part = 'all', needed = false, keyGrade, oneSchool = false }: {
   value: BatchDetails;
   onChange: (patch: Partial<BatchDetails>) => void;
   /** Names typed on earlier batches; null while they load or when they could not be loaded. */
@@ -84,6 +84,9 @@ export default function DetailFields({ value, onChange, places, stateId, disable
   /** The answer key's grade, where the key is chosen above (the Check page): the session takes it when the
    *  grade is left empty, and the box says so. undefined: not said. */
   keyGrade?: string;
+  /** A session of one school (picked when the scans were added): one School box to correct its name, not
+   *  the list to add schools to. Sessions made before the call on 1 December with many schools keep the list. */
+  oneSchool?: boolean;
 }) {
   const suggest = suggestionsFor(places, stateId, value);
   // The team said no more papers come for a block marked Completed: the teacher is told at once,
@@ -133,7 +136,14 @@ export default function DetailFields({ value, onChange, places, stateId, disable
             disabled={disabled} onChange={e => onChange({ cluster: e.target.value })} />
         </label>
       )}
-      {showSchools && (
+      {showSchools && oneSchool && (
+        <div className={`min-w-0 ${wide || ''}`}>
+          <SuggestBox label="School" value={value.schools[0] || ''} options={suggest.schools} maxLength={200}
+            placeholder="e.g. ZPPS Sunderpur" disabled={disabled}
+            onChange={school => onChange({ schools: school ? [school] : [] })} />
+        </div>
+      )}
+      {showSchools && !oneSchool && (
         <SchoolsField value={value.schools} options={suggest.schools} disabled={disabled} className={wide}
           onChange={schools => onChange({ schools })} />
       )}

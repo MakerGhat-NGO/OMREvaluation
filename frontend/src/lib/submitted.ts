@@ -104,7 +104,8 @@ export interface SubmittedOptions {
   districts: string[];
   blocks: { district: string; block: string }[];
   schools: string[];
-  fellows: { email: string; name: string }[];
+  /** students: how many students each one assessed (papers left out not counted). */
+  fellows: { email: string; name: string; students?: number }[];
   grades: string[];
   days: { first: string; last: string } | null;
 }

@@ -548,7 +548,8 @@ export default function SubmittedPage() {
               <div className="field min-w-0">
                 <span>Fellow</span>
                 <SelectBox aria-label="Fellow" value={filters.fellow}
-                  options={[all('All fellows'), ...(options?.fellows || []).map(f => ({ value: f.email, label: f.name }))]}
+                  options={[all('All fellows'), ...(options?.fellows || []).map(f => ({
+                    value: f.email, label: f.students != null ? `${f.name} (${f.students} students)` : f.name }))]}
                   onChange={fellow => change({ fellow: fellow || null })} />
               </div>
               <div className="field min-w-0">

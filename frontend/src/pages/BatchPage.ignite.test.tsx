@@ -428,7 +428,7 @@ test('a paper with no grade is given one under its row, or the session gets a gr
   expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeEnabled();
 });
 
-test('adding a second school to the session asks for the school of each student at once', async () => {
+test('a session of one school shows its school in one box to correct, not a list to add schools to', async () => {
   batch = { ...batch, review_count: 0, schools: ['ZPPS One'], school: 'ZPPS One' };
   sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4, school: 'ZPPS One' }),
     sheet('s2', 'RAVI KALE', { hands_on_score: 3, school: 'ZPPS One' })];
@@ -439,15 +439,25 @@ test('adding a second school to the session asks for the school of each student 
   expect(screen.queryByRole('combobox', { name: /^School of/ })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-  fireEvent.change(screen.getByRole('combobox', { name: /Schools at this session/ }), { target: { value: 'ZPPS Two' } });
-  fireEvent.click(screen.getByRole('button', { name: /Add/ }));
+  // The school picked when the scans were added is there already; there is no list to add schools to.
+  expect(screen.queryByRole('combobox', { name: /Schools at this session/ })).toBeNull();
+  const school = screen.getByRole('combobox', { name: /^School/ });
+  expect(school).toHaveValue('ZPPS One');
+  fireEvent.change(school, { target: { value: 'ZPPS Uno' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  // The papers were loaded with the one school: they are asked for again, and now lack a school.
-  await screen.findByRole('heading', { name: "Step 2: Fill in each student's details" });
-  expect(screen.getByText(/^2 papers have no school\./)).toBeInTheDocument();
-  expect(screen.getByRole('combobox', { name: 'School of Asha Patil' })).toBeInTheDocument();
-  expect(screen.getByRole('combobox', { name: 'School of Ravi Kale' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeDisabled();
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/batches/b1', expect.objectContaining({ schools: ['ZPPS Uno'] })));
+  expect(screen.queryByRole('heading', { name: /Fill in each student/ })).toBeNull();
+});
+
+test('an older session with students from many schools keeps the list of its schools', async () => {
+  batch = { ...batch, review_count: 0, schools: ['ZPPS One', 'ZPPS Two'], school: '' };
+  sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4, school: 'ZPPS One' }),
+    sheet('s2', 'RAVI KALE', { hands_on_score: 3, school: 'ZPPS Two' })];
+  renderPage();
+  await screen.findByRole('heading', { name: 'What is left to do' });
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(screen.getByRole('combobox', { name: /Schools at this session/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Take off ZPPS Two' })).toBeInTheDocument();
 });
 
 test('clearing the grade of the session asks for the grade of each student at once', async () => {

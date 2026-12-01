@@ -164,7 +164,8 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
   const placeForm = form && (
     <>
       <DetailFields value={form} onChange={patch => setForm(f => (f ? { ...f, ...patch } : f))} places={places}
-        stateId={batch.state_id || ''} disabled={busy !== ''} oneColumn />
+        stateId={batch.state_id || ''} disabled={busy !== ''} oneColumn
+        oneSchool={(batch.schools ?? (batch.school ? [batch.school] : [])).length <= 1} />
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="field min-w-0">
           <span>
