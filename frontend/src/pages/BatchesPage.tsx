@@ -114,20 +114,22 @@ function BatchStats({ batch: b }: { batch: Batch }) {
  *  sheets. The order is the order of the steps on the batch's own page. */
 export function batchStep(b: Batch): { text: string; tone: string } | null {
   if (b.sheet_count === 0) return null;
-  if (b.submitted_at) return { text: `Submitted ${friendlyDate(b.submitted_at)}`, tone: 'tone-fine' };
+  if (b.approved_at) return { text: `Approved ${friendlyDate(b.approved_at)}`, tone: 'tone-fine' };
+  if (b.submitted_at) return { text: 'Waiting for approval', tone: 'tone-fine' };
+  if (b.returned_at) return { text: 'Sent back: see the note', tone: 'tone-check' };
   const flagged = b.review_count + b.error_count;
   if (flagged > 0) return { text: `${plural(flagged, 'sheet')} to check`, tone: 'tone-check' };
-  // With an activity score on the answer key, Submit waits for every score and the number of
-  // students in the hands-on challenge, as the batch's own steps say.
+  // With an activity score on the answer key, Submit waits for every score, as the batch's own steps say.
   const asked = b.hands_on_max != null;
   const noActivity = b.sheet_count - (b.hands_on_count ?? 0);
   if (asked && noActivity > 0) return { text: `${plural(noActivity, 'activity score')} to type`, tone: 'tone-check' };
   if (!b.district || !b.block) return { text: 'Add district and block', tone: 'tone-check' };
-  if (asked && (b.students_reached == null || b.students_reached < b.sheet_count)) {
-    return { text: 'Add students in the challenge', tone: 'tone-check' };
+  // Every session: the students who came (the call on 1 December) ...
+  if (b.students_reached == null || b.students_reached < b.sheet_count) {
+    return { text: 'Add the students who came', tone: 'tone-check' };
   }
   // ...and the girls among them, not more than the students.
-  if (asked && (b.girls_reached == null || (b.students_reached != null && b.girls_reached > b.students_reached))) {
+  if (b.girls_reached == null || (b.students_reached != null && b.girls_reached > b.students_reached)) {
     return { text: 'Add the girls among them', tone: 'tone-check' };
   }
   return { text: 'Ready to submit', tone: 'bg-coral-wash text-brand-dark' };

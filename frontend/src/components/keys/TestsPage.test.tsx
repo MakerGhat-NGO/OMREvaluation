@@ -551,7 +551,7 @@ test('when the keys cannot be loaded, says so and can try again', async () => {
 
 // ---- IGNITE: the dashboard settings are part of the key ----------------------------------------
 
-const SECTION = 'Hands-on marks, roll number and skills';
+const SECTION = 'Grade, hands-on marks, roll number and skills';
 
 test('with IGNITE off nobody finds the dashboard settings, teacher or admin', async () => {
   // The first is a teacher on the live app, which has no features at all.

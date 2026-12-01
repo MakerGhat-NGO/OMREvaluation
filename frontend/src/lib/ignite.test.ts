@@ -15,7 +15,7 @@ const batch = (over: Partial<Batch>): Batch => ({
   id: 'b', test_id: 't', test_name: 'Key', state_id: 's1', state_name: 'Maharashtra', name: 'Batch', created_by: 'a@b.c',
   created_at: '', finished_at: null, status: 'finished', sheet_count: 0, read_count: 0, review_count: 0, error_count: 0,
   average_score: null, max_score: null, district: 'Nashik', block: 'Malegaon', schools: ['ZPPS Sunderpur'], grade: '7',
-  girls_reached: 1, ...over,
+  students_reached: 5, girls_reached: 1, ...over,
 });
 
 test('the feature is off unless the server says it is on', () => {
@@ -160,25 +160,24 @@ test('skills become a map of questions, or say what is wrong', () => {
     .toHaveProperty('problem');
 });
 
-test('with an activity score on the key, Submit waits for every score and the students in the challenge', () => {
+test('Submit waits for every activity score, and for the students who came on every session', () => {
   const two = [sheet({ hands_on_score: 4 }), sheet({ id: 'c', hands_on_score: null })];
   expect(submitBlocker(batch({ students_reached: 40 }), two, 5)).toBe('1 paper has no activity score yet. Type it first.');
   const scored = [sheet({ hands_on_score: 4 }), sheet({ id: 'c', hands_on_score: 0 })];
-  expect(submitBlocker(batch({}), scored, 5)).toBe('Type how many students did the hands-on challenge first.');
+  expect(submitBlocker(batch({ students_reached: null }), scored, 5)).toBe('Type how many students came first.');
   expect(submitBlocker(batch({ students_reached: 1 }), scored, 5)).toBe(
-    'The students in the hands-on challenge (1) cannot be fewer than the papers (2).');
+    'The students who came (1) cannot be fewer than the papers (2).');
   expect(submitBlocker(batch({ students_reached: 2 }), scored, 5)).toBe('');
-  // A key with no activity score asks for neither.
-  expect(submitBlocker(batch({}), [sheet({ hands_on_score: null })])).toBe('');
+  // A key with no activity score still asks for the students who came (the call on 1 December).
+  expect(submitBlocker(batch({ students_reached: null }), [sheet({ hands_on_score: null })])).toBe('Type how many students came first.');
 });
 
-test('each paper needs a gender, a school and a grade, as the master sheet has them on every row', () => {
+test('each paper needs a school, a grade and, when the key uses them, a roll number; a gender is optional', () => {
   const noGender = sheet({ id: 'g', fields: {} });
-  const both = sheet({ id: 'b', fields: { gender: 'Both' } });          // not Male or Female
-  const male = sheet({ id: 'm', fields: { gender: 'male' } });          // any case counts
-  expect(lacksOf(batch({}), noGender)).toEqual({ gender: true, school: false, grade: false });
-  expect(lacksOf(batch({}), both).gender).toBe(true);
-  expect(lacksOf(batch({}), male).gender).toBe(false);
+  expect(lacksOf(batch({}), noGender)).toEqual({ gender: false, school: false, grade: false, roll: false });
+  expect(lacksOf(batch({}), noGender, true).roll).toBe(true);
+  expect(lacksOf(batch({}), sheet({ fields: { 'Roll Number': '12' } }), true).roll).toBe(false);
+  expect(lacksOf(batch({}), sheet({ status: 'error', fields: {} }), true).roll).toBe(false);   // unread: settled first
 
   // One school: every paper follows it. Many: each paper needs its own (the scan's name can give it).
   const oneSchool = batch({});
@@ -194,22 +193,27 @@ test('each paper needs a gender, a school and a grade, as the master sheet has t
 
   const papers = [noGender, sheet({ id: 'a' }), sheet({ id: 'o', fields: {}, left_out: true })];
   const steps = batchSteps(manySchools, papers);
-  expect(steps).toMatchObject({ noGender: 1, noSchool: 2, noGrade: 0, lacking: 2 });   // the one left out is in no count
-  expect(lackText(steps)).toBe('1 paper has no gender and 2 papers have no school');
+  expect(steps).toMatchObject({ noGender: 1, noSchool: 2, noGrade: 0, noRoll: 0, lacking: 2 });   // the one left out is in no count
+  expect(lackText(steps)).toBe('2 papers have no school');
+  expect(batchSteps(manySchools, papers, null, null, true)).toMatchObject({ noRoll: 2, lacking: 2 });
   expect(lackText(batchSteps(batch({}), [sheet({})]))).toBe('');
-  expect(lackText({ noGender: 3, noSchool: 1, noGrade: 2 })).toBe('3 papers have no gender, 1 paper has no school and 2 papers have no grade');
-  expect(fillText({ noGender: 1, noSchool: 0, noGrade: 0 })).toBe('tap Male or Female');
-  expect(fillText({ noGender: 0, noSchool: 0, noGrade: 4 })).toBe('type the grade');
-  expect(fillText({ noGender: 1, noSchool: 2, noGrade: 3 })).toBe('tap Male or Female, pick the school or type the grade');
+  expect(lackText({ noSchool: 1, noGrade: 2, noRoll: 3 })).toBe('1 paper has no school, 2 papers have no grade and 3 papers have no roll number');
+  expect(fillText({ noSchool: 0, noGrade: 4, noRoll: 0 })).toBe('type the grade');
+  expect(fillText({ noSchool: 2, noGrade: 3, noRoll: 1 })).toBe('pick the school, type the grade or type the roll number');
 });
 
-test('Submit waits for the gender, school and grade in the order the server checks them', () => {
+test('Submit waits for the roll numbers, each student once, the school and the grade, in the server\'s order', () => {
   const ok = sheet({});
-  expect(submitBlocker(batch({}), [ok, sheet({ id: 'n', fields: {} })]))
-    .toBe('1 paper has no gender yet. Mark Male or Female first.');
-  // The gender comes before the activity scores, and the school and grade after the place.
-  const scored = (extra: Partial<Sheet>) => sheet({ hands_on_score: null, ...extra });
-  expect(submitBlocker(batch({}), [scored({ fields: {} })], 5)).toMatch(/no gender/);
+  // A gender on each paper is optional.
+  expect(submitBlocker(batch({}), [ok, sheet({ id: 'n', fields: {} })])).toBe('');
+  // With roll numbers used, every paper needs one, asked before the place.
+  expect(submitBlocker({ ...batch({}), block: '' }, [ok], null, true)).toBe('1 paper has no roll number yet. Type it on each sheet first.');
+  expect(submitBlocker(batch({}), [sheet({ fields: { 'Roll Number': '4' } })], null, true)).toBe('');
+  // The same student twice (the server says which papers), until one is left out or they are said to differ.
+  const twins = [sheet({ duplicate_of: ['b'] }), sheet({ id: 'b', duplicate_of: ['s'] })];
+  expect(submitBlocker({ ...batch({}), block: '' }, twins)).toBe(
+    '2 papers look like the same student as another paper (same name and grade). Leave out the extra paper, or say they are different students.');
+  expect(submitBlocker(batch({}), [sheet({ duplicate_of: [] }), sheet({ id: 'b', duplicate_of: [] })])).toBe('');
   const many = batch({ schools: ['ZPPS One', 'ZPPS Two'], students_reached: 5 });
   expect(submitBlocker({ ...many, block: '' }, [ok])).toBe('Add the block of this batch first.');
   expect(submitBlocker(many, [ok, sheet({ id: 'b', school: 'ZPPS Two' })]))
@@ -220,16 +224,16 @@ test('Submit waits for the gender, school and grade in the order the server chec
   expect(submitBlocker(batch({ grade: '' }), [sheet({ grade: '6' })])).toBe('');
 });
 
-test('with an activity score on the key, Submit waits for the girls, not more than the students', () => {
+test('Submit waits for the girls among the students who came, not more than the students', () => {
   const scored = [sheet({ hands_on_score: 4 }), sheet({ id: 'c', hands_on_score: 0 })];
   expect(batchSteps(batch({ students_reached: 40, girls_reached: null }), scored, 5).girls).toBe('missing');
   expect(batchSteps(batch({ students_reached: 40, girls_reached: 41 }), scored, 5).girls).toBe('more');
   expect(batchSteps(batch({ students_reached: 40, girls_reached: 40 }), scored, 5).girls).toBe('');
-  expect(batchSteps(batch({ students_reached: 40, girls_reached: null }), scored, null).girls).toBe('');   // no activity score on the key: not asked
+  expect(batchSteps(batch({ students_reached: 40, girls_reached: null }), scored, null).girls).toBe('missing');   // asked of every session
   expect(submitBlocker(batch({ students_reached: 40, girls_reached: null }), scored, 5))
     .toBe('Type how many of those students were girls first.');
   expect(submitBlocker(batch({ students_reached: 40, girls_reached: 41 }), scored, 5))
-    .toBe('The girls (41) cannot be more than the students in the hands-on challenge (40).');
+    .toBe('The girls (41) cannot be more than the students who came (40).');
   // The students come first: fewer than the papers is said before the girls.
   expect(submitBlocker(batch({ students_reached: 1, girls_reached: null }), scored, 5)).toMatch(/cannot be fewer than the papers/);
   expect(submitBlocker(batch({ students_reached: 40, girls_reached: 18 }), scored, 5)).toBe('');

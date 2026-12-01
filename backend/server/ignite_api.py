@@ -11,8 +11,8 @@ from sqlalchemy.orm import selectinload
 from omr import needs_all, score_answers
 from .api import _BATCH_COUNTS, api, db, engine, now
 from .auth import require_admin, require_user
-from .ignite import (apply_test_ignite, clean_grade, clean_text, default_school, ignite_on, name_as_school, number,
-                     school_key, set_details, sheet_dict, student_grade, student_school)
+from .ignite import (apply_test_ignite, clean_grade, clean_text, default_school, dup_key, duplicates_in, ignite_on,
+                     name_as_school, number, school_key, set_details, sheet_dict, student_grade, student_school)
 from .ignite_feed import BLOCK_NAMES, key, place_key
 from .models import Batch, IgniteBlock, IgniteDistrict, Sheet, State, Test, iso
 
@@ -62,11 +62,9 @@ def update_batch_details(batch_id):
     body = request.get_json(force=True) or {}
     set_details(b, body)
     if "students_reached" in body:
-        # With an activity score on the answer key, the teacher types how many students did the
-        # hands-on challenge, from the attendance: everyone does it, and only those who pass it
-        # write the test (answers 1 and 10). Without one, it is an admin's own figure.
-        if g.user.role != "admin" and not b.test.hands_on_max:
-            abort(403, "only an admin sets the number of students reached")
+        # The teacher types how many students came, from the attendance (with an activity score on the
+        # key: everyone does the hands-on challenge, and only those who pass it write the test, answers 1
+        # and 10). Asked for every session since the call on 1 December, with the girls among them.
         if body["students_reached"] in (None, ""):
             b.students_reached = None
         else:
@@ -74,8 +72,8 @@ def update_batch_details(batch_id):
             if reached < 0 or reached != int(reached) or reached > 100000:
                 abort(400, "the number of students must be a whole number")
             papers = sum(1 for s in b.sheets if not s.left_out)
-            if b.test.hands_on_max and reached < papers:
-                abort(400, f"the students in the hands-on challenge cannot be fewer than the papers ({papers})")
+            if reached < papers:
+                abort(400, f"the students who came cannot be fewer than the papers ({papers})")
             b.students_reached = int(reached)
     if "girls_reached" in body:
         # The girls among the students who came: the teacher types it with the students (the master
@@ -249,6 +247,14 @@ def correct_sheet(sheet_id):
         s.grade = (value if value != (b.grade or "") else "") or None
         if student_grade(s, b) != before_grade:
             change("Grade", before_grade, student_grade(s, b))
+    if body.get("not_duplicate"):
+        # The fellow says the papers of the same name and grade are different students: every paper
+        # of that name and grade in the session keeps it, until its name or grade changes.
+        k = dup_key(s, b) or abort(400, "this paper has no name")
+        for other in b.sheets:
+            if dup_key(other, b) == k and other.dup_ok != k:
+                other.dup_ok = k
+        change("Not the same student", "", "")
     if "left_out" in body and bool(body["left_out"]) != bool(s.left_out):
         change("Left out", bool(s.left_out), bool(body["left_out"]))
         s.left_out = bool(body["left_out"])
@@ -277,12 +283,13 @@ def submit_batch(batch_id):
     check or could not be read (each is corrected, typed in or left out first), and while the
     batch does not say which district, block and school it is from (the fellows type the schools:
     the call on 25 November). With an activity score on the answer
-    key, also while a paper has no activity score, and until the number of students in the
-    hands-on challenge is typed, at least as many as the papers (answers 1 and 10). The master
-    sheet has a gender, a school and a grade on every row, so Submit also waits until each student
-    has all three (the session's school and grade count when a student has none of their own), and,
-    with an activity score on the key, until the girls among the students are typed (not more than
-    them)."""
+    key, also while a paper has no activity score (answers 1 and 10). The master sheet has a school
+    and a grade on every row, so Submit also waits until each student has both (the session's school
+    and grade count when a student has none of their own). From the call on 1 December: a gender on
+    each paper is optional; the students who came (at least as many as the papers) and the girls among
+    them are needed for every session; with roll numbers used by the key, every paper needs one; and
+    papers that look like one student twice are settled first (one left out, or said to be two
+    students). After Submit the admin approves it or sends it back."""
     # Whole sheets, not only the columns the counts need: the checks below read each one's details.
     b = db().get(Batch, batch_id, options=(selectinload(Batch.sheets), selectinload(Batch.test), selectinload(Batch.state))) \
         or abort(404)
@@ -297,9 +304,17 @@ def submit_batch(batch_id):
         parts = ([_count(to_check, "sheet still needs a check", "sheets still need a check")] if to_check else []) \
             + ([_count(unread, "sheet could not be read", "sheets could not be read")] if unread else [])
         abort(400, " and ".join(parts) + ". Correct them, type them in or leave them out first.")
-    no_gender = sum(1 for s in sheets if str(s.fields.get("gender") or "").strip().lower() not in GENDERS)
-    if no_gender:
-        abort(400, _count(no_gender, "paper has", "papers have") + " no gender yet. Mark Male or Female first.")
+    if not b.test.roll_optional:
+        # The answer key uses roll numbers: every paper needs one (the call on 1 December). Ticking "These
+        # sheets have no roll number" on the key turns this off.
+        no_roll = sum(1 for s in sheets if s.status == "ok" and not str(s.fields.get("Roll Number") or "").strip())
+        if no_roll:
+            abort(400, _count(no_roll, "paper has", "papers have") + " no roll number yet. Type it on each sheet "
+                  "first, or tick \"These sheets have no roll number\" on the answer key.")
+    twins = duplicates_in(b)
+    if twins:
+        abort(400, _count(len(twins), "paper looks like", "papers look like") + " the same student twice (same name "
+              "and grade). Leave out the extra paper, or say they are different students.")
     if b.test.hands_on_max:
         no_score = sum(1 for s in sheets if s.hands_on_score is None)
         if no_score:
@@ -316,18 +331,20 @@ def submit_batch(batch_id):
     if no_grade:
         abort(400, _count(no_grade, "paper has", "papers have")
               + " no grade yet. Type the grade of the session, or of each student.")
-    if b.test.hands_on_max:
-        if b.students_reached is None:
-            abort(400, "type how many students did the hands-on challenge first")
-        if b.students_reached < len(sheets):
-            abort(400, f"the students in the hands-on challenge ({b.students_reached}) cannot be fewer than "
-                       f"the papers ({len(sheets)})")
-        if b.girls_reached is None:
-            abort(400, "type how many of those students were girls first")
-        if b.girls_reached > b.students_reached:
-            abort(400, f"the girls ({b.girls_reached}) cannot be more than the students in the hands-on "
-                       f"challenge ({b.students_reached})")
+    # The students who came and the girls among them, for every session (the call on 1 December: girls %
+    # is the girls who came over the students who came; a gender on each paper is optional).
+    if b.students_reached is None:
+        abort(400, "type how many students came first")
+    if b.students_reached < len(sheets):
+        abort(400, f"the students who came ({b.students_reached}) cannot be fewer than the papers ({len(sheets)})")
+    if b.girls_reached is None:
+        abort(400, "type how many of those students were girls first")
+    if b.girls_reached > b.students_reached:
+        abort(400, f"the girls ({b.girls_reached}) cannot be more than the students who came ({b.students_reached})")
     b.submitted_at, b.submitted_by = now(), g.user.email
+    # A Submit after the admin sent the batch back answers that note; the admin approves again.
+    b.returned_at = b.returned_by = b.returned_note = None
+    b.approved_at = b.approved_by = None
     db().commit()
     return jsonify(b.to_dict())
 
@@ -336,8 +353,30 @@ def submit_batch(batch_id):
 @require_admin
 @ignite_only
 def reopen_batch(batch_id):
-    """An admin sends a submitted batch back, so the teacher can change it again."""
+    """An admin sends a submitted batch back, so the teacher can change it and submit it again. An optional
+    note ({"note": "..."}) says what to fix; the teacher sees it on the batch until the next Submit."""
     b = db().get(Batch, batch_id, options=_BATCH_COUNTS) or abort(404)
+    note = clean_text((request.get_json(silent=True) or {}).get("note"), 1000)
+    if b.submitted_at:
+        b.returned_at, b.returned_by, b.returned_note = now(), g.user.email, note or None
     b.submitted_at = b.submitted_by = None
+    b.approved_at = b.approved_by = None
+    db().commit()
+    return jsonify(b.to_dict())
+
+
+@api.post("/batches/<batch_id>/approve")
+@require_admin
+@ignite_only
+def approve_batch(batch_id):
+    """The admin checked a submitted batch: approved is the final submit (the call on 1 December). An
+    admin can still correct it on its page; {"undo": true} takes the approval back."""
+    b = db().get(Batch, batch_id, options=_BATCH_COUNTS) or abort(404)
+    if not b.submitted_at:
+        abort(400, "this batch is not submitted yet")
+    if (request.get_json(silent=True) or {}).get("undo"):
+        b.approved_at = b.approved_by = None
+    elif not b.approved_at:
+        b.approved_at, b.approved_by = now(), g.user.email
     db().commit()
     return jsonify(b.to_dict())

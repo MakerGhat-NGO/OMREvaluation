@@ -5,8 +5,10 @@
 // on the list twice are marked. The table only shows: a change is made on the batch's own page, one click
 // from each row, and the download has the master's columns. Once an admin has loaded the team's old master sheet
 // (the students up to 3 November) they are in the table too, first, marked "Old sheet", with no sheet to open.
+// The admin approves each submitted session here (the final submit) or sends it back with a note, and types
+// the students reached in each block (the students assessed are counted from the papers).
 import classNames from 'classnames';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import DayPicker from '../components/DayPicker';
 import { IconDownload, IconRefresh } from '../components/Icons';
@@ -14,12 +16,12 @@ import OldSheetCard from '../components/ignite/OldSheetCard';
 import SelectBox, { Choice } from '../components/SelectBox';
 import SubmittedSkeleton from '../components/skeletons/SubmittedSkeleton';
 import { Chip, EmptyState, LiveCount, Notice } from '../components/ui';
-import { api } from '../lib/api';
+import { api, ApiError, Batch } from '../lib/api';
 import { fmtScore, friendlyDate, plural } from '../lib/format';
 import { dayText, schoolsText, todayInIndia } from '../lib/ignite';
 import {
-  filterCount, filtersFromParams, FLAGS, missingText, percentText, problemText, queryOf, saidText, SOURCES, StudentsPage,
-  SubmittedOverview, SubmittedRow, SubmittedSession, SubmittedTotals, TEXT_KEYS, wasChanged, wasText,
+  filterCount, filtersFromParams, FLAGS, missingText, percentText, problemText, queryOf, ReachBlock, saidText, SOURCES,
+  STATUSES, StudentsPage, SubmittedOverview, SubmittedRow, SubmittedSession, SubmittedTotals, TEXT_KEYS, wasChanged, wasText,
 } from '../lib/submitted';
 
 const PAGE = 100;
@@ -44,7 +46,7 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 function Strip({ totals }: { totals: SubmittedTotals }) {
   return (
     <section aria-label="In numbers" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-      <Stat label="Sessions" value={String(totals.sessions)} />
+      <Stat label="Sessions" value={String(totals.sessions)} note={`${totals.waiting} waiting, ${totals.approved} approved`} />
       <Stat label="Students" value={String(totals.students)}
         note={`${totals.girls_on_papers} girls, ${totals.boys_on_papers} boys on the papers${totals.from_old ? `, ${totals.from_old} from the old sheet` : ''}`} />
       <Stat label="Students who came" value={totals.came ? String(totals.came) : '–'} note="as the fellows typed it" />
@@ -169,9 +171,149 @@ function StudentsTable({ page, showAnswers }: { page: StudentsPage; showAnswers:
   );
 }
 
-function SessionsTable({ sessions, onStudents }: { sessions: SubmittedSession[]; onStudents: (s: SubmittedSession) => void }) {
+/** Approve a submitted session, take the approval back, or send it back to the fellow with a note. */
+function Approval({ session: s, onDone }: { session: SubmittedSession; onDone: () => void }) {
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const where = `for ${schoolsText(s.schools) || s.name}`;
+  const send = async (path: string, body: Record<string, unknown>) => {
+    setBusy(true);
+    setProblem('');
+    try {
+      await api.post<Batch>(`/api/batches/${s.id}/${path}`, body);
+      setNote(null);
+      onDone();
+    } catch (e) {
+      setProblem(e instanceof ApiError && e.status === 400 ? `${e.message}.` : problemText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const sendBack = (e: FormEvent) => {
+    e.preventDefault();
+    send('reopen', { note: note || '' });
+  };
+  if (note !== null) {
+    return (
+      <form className="flex min-w-[260px] flex-col gap-2 whitespace-normal" onSubmit={sendBack}>
+        <label className="field min-w-0">
+          <span className="text-[14px]">What should the fellow fix?</span>
+          <textarea className="input min-h-[72px] py-2 text-[14px]" maxLength={1000} value={note} disabled={busy}
+            onChange={e => setNote(e.target.value)} />
+        </label>
+        <span className="flex flex-wrap gap-2">
+          <button type="submit" className="btn btn-primary btn-small" disabled={busy}>
+            {busy ? 'Sending…' : 'Send it back'}<span className="sr-only"> ({where})</span>
+          </button>
+          <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => setNote(null)}>Cancel</button>
+        </span>
+        {problem && <p role="alert" className="m-0 text-[13px] text-danger">{problem}</p>}
+      </form>
+    );
+  }
+  return (
+    <span className="flex flex-col items-start gap-1.5">
+      {s.approved_at ? (
+        <>
+          <span className="pill tone-fine py-0.5 text-[13px]" title={`Approved by ${s.approved_by}`}>Approved {friendlyDate(s.approved_at)}</span>
+          <button type="button" className="link text-[13px]" disabled={busy} onClick={() => send('approve', { undo: true })}>
+            Take the approval back<span className="sr-only"> ({where})</span>
+          </button>
+        </>
+      ) : (
+        <span className="flex flex-wrap gap-1.5">
+          <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => send('approve', {})}>
+            {busy ? 'Approving…' : 'Approve'}<span className="sr-only"> {where}</span>
+          </button>
+          <button type="button" className="btn btn-secondary btn-small" disabled={busy} onClick={() => setNote('')}>
+            Send back<span className="sr-only"> {where}</span>
+          </button>
+        </span>
+      )}
+      {problem && <p role="alert" className="m-0 text-[13px] text-danger">{problem}</p>}
+    </span>
+  );
+}
+
+/** The students reached in each block, typed by the admin, beside what the papers count. */
+function ReachTable({ blocks, onSaved }: { blocks: ReachBlock[]; onSaved: () => void }) {
+  return (
+    <div className="relative max-h-[72vh] overflow-auto rounded-2xl border border-line bg-white">
+      <table className="w-full border-separate border-spacing-0 text-[14px] leading-5">
+        <caption className="sr-only">The students reached in each block</caption>
+        <thead>
+          <tr>
+            {['District', 'Block', 'Students reached', 'Came (fellows typed)', 'Assessed (papers)'].map(h => (
+              <th key={h} scope="col" className={TH}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {blocks.map(b => <ReachRow key={b.place} block={b} onSaved={onSaved} />)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ReachRow({ block: b, onSaved }: { block: ReachBlock; onSaved: () => void }) {
+  const stored = b.students_reached == null ? '' : String(b.students_reached);
+  const [typed, setTyped] = useState(stored);
+  const [state, setState] = useState<'' | 'saving' | 'saved' | 'error'>('');
+  const [problem, setProblem] = useState('');
+  useEffect(() => setTyped(stored), [stored]);
+  const save = async () => {
+    const value = typed.trim();
+    if (value === stored) return;
+    if (value !== '' && !/^\d+$/.test(value)) {
+      setState('error');
+      setProblem('A whole number, or empty.');
+      return;
+    }
+    setState('saving');
+    setProblem('');
+    try {
+      await api.put('/api/ignite/submitted/reach', { district: b.district, block: b.block, students_reached: value });
+      setState('saved');
+      onSaved();
+    } catch (e) {
+      setState('error');
+      setProblem(problemText(e));
+    }
+  };
+  return (
+    <tr className="hover:bg-ivory/60">
+      <td className={TD}>{b.district || <span className="text-muted">–</span>}</td>
+      <td className={TD}>{b.block || <span className="text-muted">–</span>}</td>
+      <td className={TD}>
+        <span className="flex items-center gap-2">
+          <input className="input h-10 w-[120px] px-3 text-[14px]" type="text" inputMode="numeric" maxLength={7} autoComplete="off"
+            aria-label={`Students reached in ${b.block || 'this block'}`} value={typed} placeholder="Type"
+            onChange={e => setTyped(e.target.value)} onBlur={save}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                save();
+              }
+            }} />
+          <span aria-live="polite" className="text-[13px] text-muted">
+            {state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : ''}
+          </span>
+        </span>
+        {state === 'error' && <p role="alert" className="m-0 mt-1 text-[13px] text-danger">{problem}</p>}
+      </td>
+      <td className={TD}>{b.came ?? <span className="text-muted">–</span>}</td>
+      <td className={TD}>{b.assessed}</td>
+    </tr>
+  );
+}
+
+function SessionsTable({ sessions, onStudents, onChanged }: {
+  sessions: SubmittedSession[]; onStudents: (s: SubmittedSession) => void; onChanged: () => void;
+}) {
   const heads = ['Date', 'District', 'Block', 'Schools', 'Grade', 'Fellow', 'Papers', 'Came', 'Girls came', 'On the papers',
-    'Average', 'Checks', 'Submitted'];
+    'Average', 'Checks', 'Submitted', 'Approval'];
   return (
     <div className="relative max-h-[72vh] overflow-auto rounded-2xl border border-line bg-white">
       <table className="w-full border-separate border-spacing-0 text-[14px] leading-5">
@@ -206,6 +348,7 @@ function SessionsTable({ sessions, onStudents }: { sessions: SubmittedSession[];
                 </span>
               </td>
               <td className={TD}>{friendlyDate(s.submitted_at)}</td>
+              <td className={TD}><Approval session={s} onDone={onChanged} /></td>
               <td className={TD}>
                 <span className="flex items-center gap-3">
                   <button type="button" className="btn btn-secondary btn-small" onClick={() => onStudents(s)}>
@@ -224,7 +367,8 @@ function SessionsTable({ sessions, onStudents }: { sessions: SubmittedSession[];
 
 export default function SubmittedPage() {
   const [params, setParams] = useSearchParams();
-  const view: 'sessions' | 'students' = params.get('view') === 'students' ? 'students' : 'sessions';
+  const asked = params.get('view');
+  const view: 'sessions' | 'students' | 'reach' = asked === 'students' ? 'students' : asked === 'reach' ? 'reach' : 'sessions';
   const showAnswers = params.get('answers') === '1';
   const offset = Math.max(0, Number(params.get('offset')) || 0);
   const filters = useMemo(() => filtersFromParams(params), [params]);
@@ -232,6 +376,7 @@ export default function SubmittedPage() {
 
   const [overview, setOverview] = useState<SubmittedOverview | null>(null);
   const [page, setPage] = useState<StudentsPage | null>(null);
+  const [reach, setReach] = useState<ReachBlock[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   // Only the newest load may update the page, so a slow older answer never replaces a newer one.
@@ -273,6 +418,17 @@ export default function SubmittedPage() {
       sessionsTicket.current += 1;
     };
   }, [loadSessions]);
+  const loadReach = useCallback(async () => {
+    try {
+      setReach((await api.get<{ blocks: ReachBlock[] }>('/api/ignite/submitted/reach')).blocks);
+      setLoadError('');
+    } catch (e) {
+      setLoadError(problemText(e));
+    }
+  }, []);
+  useEffect(() => {
+    if (view === 'reach') loadReach();
+  }, [view, loadReach]);
   useEffect(() => {
     if (view !== 'students') return undefined;
     loadStudents();
@@ -297,7 +453,8 @@ export default function SubmittedPage() {
     setLoadError('');
     loadSessions();
     if (view === 'students') loadStudents();
-  }, [loadSessions, loadStudents, view]);
+    if (view === 'reach') loadReach();
+  }, [loadSessions, loadStudents, loadReach, view]);
 
   // After the old sheet is loaded or removed: back to the first page, off the "Old sheet" choice when it is gone.
   const oldChanged = useCallback((removed: boolean) => {
@@ -340,7 +497,8 @@ export default function SubmittedPage() {
         <h1 className="page-title">Submitted data</h1>
         <p className="hint">
           Everything the fellows have submitted, as the master sheet. A box the fellow corrected after the scan is marked, and
-          says what the scan first read. To change something, open the sheet.
+          says what the scan first read. To change something, open the sheet. Approve each session once it is checked, or
+          send it back to the fellow with a note.
         </p>
       </div>
 
@@ -370,6 +528,11 @@ export default function SubmittedPage() {
                     onChange={source => change({ source: source || null })} />
                 </div>
               )}
+              <div className="field min-w-0">
+                <span>Approval</span>
+                <SelectBox aria-label="Approval" value={filters.status} options={STATUSES}
+                  onChange={status => change({ status: status || null })} />
+              </div>
               <div className="field min-w-0">
                 <span>District</span>
                 <SelectBox aria-label="District" value={filters.district}
@@ -433,6 +596,7 @@ export default function SubmittedPage() {
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="What to show">
               <Chip pressed={view === 'sessions'} onClick={() => change({ view: null, session: null, offset: null })}>Sessions</Chip>
               <Chip pressed={view === 'students'} onClick={() => change({ view: 'students' })}>Students</Chip>
+              <Chip pressed={view === 'reach'} onClick={() => change({ view: 'reach', session: null })}>Reach by block</Chip>
               {view === 'students' && (
                 <Chip pressed={showAnswers} onClick={() => change({ answers: showAnswers ? null : '1' }, true)}>Show the answers</Chip>
               )}
@@ -459,7 +623,23 @@ export default function SubmittedPage() {
           )}
 
           <div className={classNames('flex flex-col gap-3 transition-opacity', busy && 'opacity-60')} aria-busy={busy}>
-            {view === 'sessions' ? (
+            {view === 'reach' ? (
+              !reach ? (
+                !loadError && <SubmittedSkeleton />
+              ) : (
+                <>
+                  <p className="hint">
+                    Type the students reached in each block. The students assessed are counted from the papers: the
+                    old sheet&apos;s and every submitted session&apos;s. This list does not follow the filters.
+                  </p>
+                  {reach.length === 0 ? (
+                    <EmptyState title="No block yet">A block shows here once a session or the old sheet has one.</EmptyState>
+                  ) : (
+                    <ReachTable blocks={reach} onSaved={loadReach} />
+                  )}
+                </>
+              )
+            ) : view === 'sessions' ? (
               overview.sessions.length === 0 && filters.source === 'old' ? (
                 <EmptyState title="The old sheet has no sessions"
                   action={<button type="button" className="btn btn-secondary" onClick={() => change({ view: 'students' })}>Show its students</button>}>
@@ -473,7 +653,7 @@ export default function SubmittedPage() {
               ) : (
                 <>
                   <LiveCount text={`${plural(overview.sessions.length, 'session')} shown`} />
-                  <SessionsTable sessions={overview.sessions}
+                  <SessionsTable sessions={overview.sessions} onChanged={loadSessions}
                     onStudents={s => change({ view: 'students', session: s.id })} />
                 </>
               )

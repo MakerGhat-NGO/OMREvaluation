@@ -42,10 +42,22 @@ export default function KeyDashboardFields({ value, count, disabled, skillsProbl
     <section ref={sectionRef} aria-labelledby={id('title')} className="flex scroll-mt-4 flex-col gap-5 border-t border-line pt-5">
       <div className="flex flex-col gap-1">
         <h3 id={id('title')} className="m-0 font-sans text-[17px] font-semibold leading-7 text-ink">
-          Hands-on marks, roll number and skills
+          Grade, hands-on marks, roll number and skills
         </h3>
         <p className="hint">
           These feed the IGNITE dashboard. It is saved with the key.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <label className="field min-w-0 sm:max-w-[310px]">
+          <span>Grade <span className="field-note">(the class these sheets are from)</span></span>
+          <input className="input" type="text" maxLength={50} autoComplete="off" value={value.grade} disabled={disabled}
+            placeholder="e.g. 7" onChange={e => onChange({ grade: e.target.value })} />
+        </label>
+        <p className="hint">
+          Each session with this key starts with this grade. If the sheets are of several grades, type the grade most
+          students are in. The teacher changes the others on each sheet while checking.
         </p>
       </div>
 
@@ -78,7 +90,8 @@ export default function KeyDashboardFields({ value, count, disabled, skillsProbl
           These sheets have no roll number
         </label>
         <p className="hint">
-          Then a blank roll number does not flag a sheet for a check. It applies to sheets checked from now on.
+          Ticked: a blank roll number does not flag a sheet. Not ticked: the teacher types the roll number on every sheet
+          that has none before Submit.
         </p>
       </div>
 

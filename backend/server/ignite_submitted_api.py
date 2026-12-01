@@ -17,8 +17,11 @@ from .api import api, db
 from .auth import require_admin
 from .ignite_api import ignite_only
 from .ignite_old import OldSheetError, build_old_rows, old_summary, read_master, remove_old_rows, replace_old_rows
-from .ignite_submitted import build_rows, export_table, filter_rows, options_of, public, sessions_of, totals_of
-from .models import Batch, User, real_name
+from .ignite import clean_text, number
+from .ignite_feed import key, place_key
+from .ignite_submitted import (build_rows, export_table, filter_rows, options_of, public, reach_of, sessions_of,
+                               totals_of)
+from .models import Batch, IgniteReach, User, now, real_name
 
 PAGE = 100
 MOST_PER_PAGE = 500
@@ -64,6 +67,43 @@ def submitted_students():
     page = found[offset:offset + limit]
     return jsonify({"rows": [public(r, offset + i + 1) for i, r in enumerate(page)], "total": len(found),
                     "offset": offset, "limit": limit, "questions": max((len(r["answers"]) for r in found), default=0)})
+
+
+@api.get("/ignite/submitted/reach")
+@require_admin
+@ignite_only
+def submitted_reach():
+    """Each block with the students reached an admin typed, the students who came on the fellows'
+    sessions and the students assessed (counted from the papers, the old sheet's too)."""
+    batches, rows = _everything()
+    return jsonify({"blocks": reach_of(rows, sessions_of(rows, batches), db().query(IgniteReach).all())})
+
+
+@api.put("/ignite/submitted/reach")
+@require_admin
+@ignite_only
+def set_reach():
+    """Types the students reached in one block: {"district", "block", "students_reached"} (empty clears it)."""
+    body = request.get_json(force=True) or {}
+    district, block = clean_text(body.get("district"), 200), clean_text(body.get("block"), 200)
+    if not district or not block:
+        abort(400, "say which district and block")
+    value = body.get("students_reached")
+    if value in (None, ""):
+        reached = None
+    else:
+        reached = number(value, "the students reached")
+        if reached < 0 or reached != int(reached) or reached > 1000000:
+            abort(400, "the students reached must be a whole number")
+        reached = int(reached)
+    place = f"{key(district)}|{place_key(block)}"
+    row = db().query(IgniteReach).filter(IgniteReach.place == place).first()
+    if row is None:
+        row = IgniteReach(place=place, district=district, block=block)
+        db().add(row)
+    row.students_reached, row.updated_by, row.updated_at = reached, g.user.email, now()
+    db().commit()
+    return jsonify({"place": place, "district": row.district, "block": row.block, "students_reached": reached})
 
 
 @api.post("/ignite/submitted/old")

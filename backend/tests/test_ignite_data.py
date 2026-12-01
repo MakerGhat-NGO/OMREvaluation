@@ -42,8 +42,10 @@ def submitted_batch(client, t, state, name="Ramnagar 7", activity=None, reached=
                             "Mobile Number": "9876501234", "gender": "Female"}).json
     if len(b["schools"]) > 1:
         s = patch_sheet(client, s, school=b["schools"][0]).json
-    if reached is not None:
-        body = {"students_reached": reached, "girls_reached": reached if girls is None else girls}
+    # Every session needs the students who came and the girls among them (the call on 1 December): one, a girl.
+    if True:
+        body = {"students_reached": 1 if reached is None else reached,
+                "girls_reached": (1 if reached is None else reached) if girls is None else girls}
         assert client.patch(f"/api/batches/{b['id']}", json=body, headers=ADMIN).status_code == 200
     r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
     assert r.status_code == 200, r.json

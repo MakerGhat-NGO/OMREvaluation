@@ -468,7 +468,8 @@ export default function EvaluatePage({ me }: { me: Me }) {
             {ignite && (
               <>
                 <DetailFields part="rest" value={details} onChange={setDetails} places={places} stateId={stateId}
-                  disabled={locked} showSchools={false} showCluster={false} />
+                  disabled={locked} showSchools={false} showCluster={false}
+                  keyGrade={test?.grade || ''} />
                 {fromNamesText && (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 md:col-span-2">
                     <p className="hint min-w-0">The file names say: {fromNamesText}.</p>

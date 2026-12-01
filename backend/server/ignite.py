@@ -75,8 +75,36 @@ def student_school(sheet, batch) -> str:
 
 
 def student_grade(sheet, batch) -> str:
-    """The grade of one student: the one typed for them, else the session's."""
-    return getattr(sheet, "grade", None) or (batch.grade if batch is not None else None) or ""
+    """The grade of one student: the one typed for them, else the session's, else the answer key's."""
+    if getattr(sheet, "grade", None):
+        return sheet.grade
+    if batch is None:
+        return ""
+    test = getattr(batch, "test", None)
+    return batch.grade or (getattr(test, "grade", None) if test is not None else None) or ""
+
+
+def dup_key(sheet, batch) -> str:
+    """What two papers of one session must share to be the same student twice: the name (capitals, spaces
+    and dots do not count) and the grade. The school is the session's. "" when the paper has no name."""
+    name = school_key((sheet.fields.get("Name") or ""))
+    return f"{name}|{student_grade(sheet, batch)}" if name else ""
+
+
+def duplicates_in(batch) -> Dict[str, List[str]]:
+    """The papers of a session that may be one student twice, each with the others like it: read, not
+    left out, the same dup_key. A group the fellow said is of different students (every paper of it has
+    dup_ok equal to its key) is not one. The fellow keeps one paper and leaves the others out."""
+    groups: Dict[str, list] = {}
+    for s in batch.sheets:
+        if s.status == "ok" and not s.left_out and (k := dup_key(s, batch)):
+            groups.setdefault(k, []).append(s)
+    out: Dict[str, List[str]] = {}
+    for k, group in groups.items():
+        if len(group) > 1 and not all(s.dup_ok == k for s in group):
+            for s in group:
+                out[s.id] = [o.id for o in group if o is not s]
+    return out
 
 
 _GRADE = re.compile(r"^(?:grade|class|std\.?|standard|g)?\s*(\d{1,2})\s*(?:st|nd|rd|th)?(?:\.0+)?$", re.I)
@@ -182,7 +210,7 @@ def number(value, what: str) -> float:
 # What an answer key says for the dashboard. Whoever edits the key, a teacher or an admin, sends these with
 # the key itself (POST and PUT /api/tests, one Save on the Answer keys screen) or alone (PUT
 # /api/tests/<id>/ignite).
-TEST_IGNITE_FIELDS = ("skill_map", "hands_on_max", "hands_on_pass", "roll_optional")
+TEST_IGNITE_FIELDS = ("skill_map", "hands_on_max", "hands_on_pass", "roll_optional", "grade")
 
 
 def apply_test_ignite(t, body: dict) -> None:
@@ -192,7 +220,10 @@ def apply_test_ignite(t, body: dict) -> None:
     answer key has no hands-on score; hands_on_pass is the least score that lets a student write
     the test (3 of 5), or null for none; roll_optional says the sheets of this test have no roll
     number, so a blank one is not a reason to check a sheet (the team's Shakti sheets have none).
-    A bad value answers 400 before anything is saved."""
+    A bad value answers 400 before anything is saved. grade is the grade a new session with this key
+    takes as its own ("7"; empty for none)."""
+    if "grade" in body:
+        t.grade = clean_grade(body["grade"]) or None
     if "roll_optional" in body:
         t.roll_optional = bool(body["roll_optional"])
     if "skill_map" in body:

@@ -16,6 +16,8 @@ export interface KeyDashboard {
   handsOnPass: string;
   /** The sheets of this test have no roll number. */
   rollOptional: boolean;
+  /** The grade a new session with this key takes (the call on 1 December); '' for none. */
+  grade: string;
 }
 
 /** [1, 2, 3, 5, 8, 9] as "1-3, 5, 8-9": the way the team's answer key sheet lists a skill's questions. */
@@ -50,6 +52,7 @@ export function dashboardFrom(test: Test | null): KeyDashboard {
     handsOnMax: test?.hands_on_max != null ? String(test.hands_on_max) : '',
     handsOnPass: test?.hands_on_pass != null ? String(test.hands_on_pass) : '',
     rollOptional: !!test?.roll_optional,
+    grade: test?.grade || '',
   };
 }
 
@@ -57,7 +60,7 @@ export function dashboardFrom(test: Test | null): KeyDashboard {
 export function sameDashboard(a: KeyDashboard, b: KeyDashboard): boolean {
   const used = (d: KeyDashboard) => JSON.stringify([
     d.rows.map(r => [r.name.replace(/\s+/g, ' ').trim(), r.questions.replace(/\s+/g, ' ').trim()]).filter(r => r[0] || r[1]),
-    d.handsOnMax.trim(), d.handsOnPass.trim(), d.rollOptional,
+    d.handsOnMax.trim(), d.handsOnPass.trim(), d.rollOptional, (d.grade || '').trim(),
   ]);
   return used(a) === used(b);
 }
@@ -147,6 +150,7 @@ export function dashboardPayload(d: KeyDashboard, questionCount: number) {
     hands_on_max: hasMax ? Number(d.handsOnMax) : null,
     hands_on_pass: hasMax && d.handsOnPass.trim() !== '' ? Number(d.handsOnPass) : null,
     roll_optional: d.rollOptional,
+    grade: (d.grade || '').trim(),
   };
 }
 
@@ -166,6 +170,7 @@ export function dashboardSummary(test: Test): string {
   if (covered === 0) parts.push('no skills set');
   else if (without === 0) parts.push(`${plural(skills.size, 'skill')}, every question has one`);
   else parts.push(`${plural(skills.size, 'skill')}, ${plural(without, 'question')} without one`);
+  if (test.grade) parts.push(`grade ${test.grade}`);
   if (test.roll_optional) parts.push('no roll number');
   return parts.join(' · ');
 }

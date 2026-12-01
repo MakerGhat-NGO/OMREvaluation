@@ -8,7 +8,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { IconChevronLeft, IconChevronRight, IconDownload, IconSearch, IconTrash } from '../components/Icons';
 import BatchIgniteCard from '../components/ignite/BatchIgniteCard';
 import HandsOnBox from '../components/ignite/HandsOnBox';
-import StudentFill from '../components/ignite/StudentFill';
+import StudentFill, { TwinFix } from '../components/ignite/StudentFill';
 import { FixContext, LEAVE_SHEET } from '../components/ignite/SheetFix';
 import SheetViewer from '../components/SheetViewer';
 import { useSheetLayouts } from '../components/sheet/useSheetLayouts';
@@ -234,10 +234,19 @@ function BatchResults({ id, me }: { id: string; me: Me }) {
   const batchSaved = useCallback((batch: Batch) => {
     setData(d => (d ? { ...d, batch } : d));
   }, []);
-  const sheetSaved = useCallback((saved: Sheet) => {
-    setData(d => (d ? { ...d, sheets: d.sheets.map(s => (s.id === saved.id ? saved : s)) } : d));
+  // IGNITE: the papers of the session asked for again, after a change that can settle or start a
+  // "same student twice" for other papers too (a name, a grade, a paper left out).
+  const reloadSheets = useCallback(() => {
+    api.get<Sheet[]>(`/api/batches/${id}/sheets`)
+      .then(fresh => setData(d => (d && d.batch.id === id ? { ...d, sheets: fresh } : d)))
+      .catch(() => undefined);
     api.get<Batch>(`/api/batches/${id}`).then(batchSaved).catch(() => undefined);
   }, [id, batchSaved]);
+  const sheetSaved = useCallback((saved: Sheet) => {
+    // The saved sheet keeps the list's own "same student twice" until the list is asked for again.
+    setData(d => (d ? { ...d, sheets: d.sheets.map(s => (s.id === saved.id ? { ...saved, duplicate_of: s.duplicate_of } : s)) } : d));
+    reloadSheets();
+  }, [reloadSheets]);
   const loadedTest = data?.test;
   const sentBy = data?.batch.submitted_at ? data.batch.submitted_by || 'someone' : '';
   // The schools of the session, for a student's own school in the correction form. Kept as one
@@ -485,7 +494,8 @@ function BatchResults({ id, me }: { id: string; me: Me }) {
                     const badge = kind === 'error' ? '!' : s.status === 'error' ? '–' : fmtScore(s.score);
                     // IGNITE: a paper read fine that still lacks a gender, a school or a grade says so under
                     // its row, with the box to fill it in. A flagged one is opened and corrected first.
-                    const lacks = canFix && kind === 'fine' ? lacksOf(batch, s) : null;
+                    const lacks = canFix && kind === 'fine' ? lacksOf(batch, s, !test.roll_optional) : null;
+                    const twins = canFix && kind === 'fine' ? (s.duplicate_of || []) : [];
                     return (
                       <li key={s.id} className="flex flex-col gap-2">
                         <div className="flex items-stretch gap-2">
@@ -526,8 +536,15 @@ function BatchResults({ id, me }: { id: string; me: Me }) {
                             <HandsOnBox sheet={s} max={handsOnMax} pass={test.hands_on_pass ?? null} who={sheetTitle(s)} onSaved={sheetSaved} />
                           )}
                         </div>
-                        {lacks && (lacks.gender || lacks.school || lacks.grade) && (
+                        {lacks && (lacks.school || lacks.grade || lacks.roll) && (
                           <StudentFill sheet={s} schools={batch.schools ?? []} lacks={lacks} who={sheetTitle(s)} onSaved={sheetSaved} />
+                        )}
+                        {twins.length > 0 && (
+                          <TwinFix sheet={s} who={sheetTitle(s)} onChanged={reloadSheets}
+                            others={twins.map(other => {
+                              const o = all.find(x => x.id === other);
+                              return o ? `${sheetTitle(o)} (${sourceLabel(o)})` : 'another paper';
+                            })} />
                         )}
                       </li>
                     );

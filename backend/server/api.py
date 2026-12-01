@@ -15,8 +15,8 @@ from werkzeug.exceptions import HTTPException
 from omr import ANY_ONE, key_letters, load_pages
 from .auth import require_admin, require_user
 from .ignite import (
-    TEST_IGNITE_FIELDS, apply_test_ignite, drive_setup, ignite_on, is_school_of, same_place, school_of, set_details,
-    sheet_dict, student_grade,
+    TEST_IGNITE_FIELDS, apply_test_ignite, drive_setup, duplicates_in, ignite_on, is_school_of, same_place, school_of,
+    set_details, sheet_dict, student_grade,
 )
 from .models import Batch, Sheet, State, Test, User, real_name
 
@@ -281,6 +281,9 @@ def create_batch():
     b = Batch(test_id=test.id, state_id=state.id if state else None, name=name, created_by=g.user.email)
     if ignite_on():
         set_details(b, body)
+        # The answer key's grade is the session's when none was typed (the call on 1 December).
+        if not b.grade and test.grade:
+            b.grade = test.grade
     db().add(b)
     db().commit()
     return jsonify(b.to_dict()), 201
@@ -405,7 +408,13 @@ def list_sheets(batch_id):
     b = db().get(Batch, batch_id) or abort(404)
     sheets = sorted(b.sheets, key=lambda s: (s.source_name, s.page_no))
     key, skills = b.test.answer_key, b.test.skill_map
-    return jsonify([sheet_dict(s, key, skills) for s in sheets])
+    out = [sheet_dict(s, key, skills) for s in sheets]
+    if ignite_on():
+        # The papers that may be the same student twice, each with the others like it.
+        twins = duplicates_in(b)
+        for d in out:
+            d["duplicate_of"] = twins.get(d["id"], [])
+    return jsonify(out)
 
 
 @api.get("/sheets/<sheet_id>/image")

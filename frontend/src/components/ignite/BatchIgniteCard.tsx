@@ -2,15 +2,17 @@
 // the order a teacher does them: settle the flagged sheets, type the activity scores, say where the
 // test was taken, submit. A batch is submitted only when every sheet is settled: read fine, marked
 // as checked, typed in by hand or left out. When the answer key takes an activity score, every paper
-// needs one and the teacher types how many students did the hands-on challenge (the team's answers
-// 1 and 10). Once it is submitted the card shows where the test was taken and who submitted it.
+// needs one (the team's answers 1 and 10). Every session needs the students who came and the girls among
+// them, a roll number on each paper when the key uses them, and no student on the list twice (the call on
+// 1 December). Once it is submitted the card shows where the test was taken, who submitted it and whether
+// the admin approved it; the admin approves it or sends it back with a note, which the teacher then sees.
 import classNames from 'classnames';
 import { ReactNode, useEffect, useState } from 'react';
 import { api, ApiError, Batch, Me, Places, Sheet, Test } from '../../lib/api';
 import { capitalise, fmtScore, friendlyDate, whoDid } from '../../lib/format';
 import {
   BatchDetails, batchSteps, belowPassText, dayText, detailsOf, fillText, flaggedText, keptSheets, lackText, noActivityText,
-  schoolsText,
+  schoolsText, twinsText,
 } from '../../lib/ignite';
 import { IconCheck, IconPencil } from '../Icons';
 import { Notice } from '../ui';
@@ -75,14 +77,13 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
   onBatch: (batch: Batch) => void;
 }) {
   const admin = me.user.role === 'admin';
-  // With an activity score on the answer key, the teacher types the students in the hands-on
-  // challenge; without one, "students reached" is an admin's own figure.
-  const handsOn = test.hands_on_max != null;
   const submitted = !!batch.submitted_at;
   const locked = submitted && !admin;
   const [form, setForm] = useState<BatchDetails | null>(null);
   const [reached, setReached] = useState('');
   const [girls, setGirls] = useState('');
+  // The admin's note when sending the batch back; null while the note box is closed.
+  const [note, setNote] = useState<string | null>(null);
   const [places, setPlaces] = useState<Places | null>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -125,21 +126,19 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
   const saveForm = async () => {
     if (!form) return;
     const body: Record<string, unknown> = { ...form };
-    if (admin || handsOn) {
-      const typed = reached.trim();
-      if (typed !== '' && !/^\d+$/.test(typed)) {
-        setError(handsOn ? 'The number of students must be a whole number.' : 'Students reached must be a whole number.');
-        return;
-      }
-      body.students_reached = typed === '' ? null : Number(typed);
-      // The girls among them (the master sheet's "Total Number of Girls who came for the assessment").
-      const typedGirls = girls.trim();
-      if (typedGirls !== '' && !/^\d+$/.test(typedGirls)) {
-        setError('The number of girls must be a whole number.');
-        return;
-      }
-      body.girls_reached = typedGirls === '' ? null : Number(typedGirls);
+    const typed = reached.trim();
+    if (typed !== '' && !/^\d+$/.test(typed)) {
+      setError('The number of students must be a whole number.');
+      return;
     }
+    body.students_reached = typed === '' ? null : Number(typed);
+    // The girls among them (the master sheet's "Total Number of Girls who came for the assessment").
+    const typedGirls = girls.trim();
+    if (typedGirls !== '' && !/^\d+$/.test(typedGirls)) {
+      setError('The number of girls must be a whole number.');
+      return;
+    }
+    body.girls_reached = typedGirls === '' ? null : Number(typedGirls);
     if (await run('save', () => api.patch<Batch>(`/api/batches/${batch.id}`, body))) setForm(null);
   };
 
@@ -147,14 +146,9 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
   const place = [batch.district, batch.block, schoolsText(detailsOf(batch).schools), batch.grade && `Grade ${batch.grade}`,
     dayText(batch.assessed_on)]
     .filter(Boolean).join(' · ');
-  let reachedLine = '';
-  if (handsOn) {
-    reachedLine = `Students in the hands-on challenge: ${batch.students_reached == null ? 'not typed yet' : batch.students_reached}`;
-  } else if (admin) {
-    reachedLine = `Students reached: ${batch.students_reached == null ? `${kept.length} (the number of sheets)` : batch.students_reached}`;
-  }
-  // The girls among them: asked for with the students in the challenge (an admin may type it on any test).
-  const girlsLine = handsOn || admin ? `Girls among them: ${batch.girls_reached == null ? 'not typed yet' : batch.girls_reached}` : '';
+  // The students who came and the girls among them: asked of every session (the call on 1 December).
+  const reachedLine = `Students who came: ${batch.students_reached == null ? 'not typed yet' : batch.students_reached}`;
+  const girlsLine = `Girls among them: ${batch.girls_reached == null ? 'not typed yet' : batch.girls_reached}`;
   // The hands-on scores: asked for only when the answer key takes one.
   const handsOnMax = kept.length > 0 ? test.hands_on_max ?? null : null;
   const handsOnPass = handsOnMax != null ? test.hands_on_pass ?? null : null;
@@ -171,31 +165,24 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
     <>
       <DetailFields value={form} onChange={patch => setForm(f => (f ? { ...f, ...patch } : f))} places={places}
         stateId={batch.state_id || ''} disabled={busy !== ''} oneColumn />
-      {(admin || handsOn) && (
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className="field min-w-0">
-          {handsOn ? (
-            <span>
-              Students in the hands-on challenge{' '}
-              <span className="field-note">(from the attendance: at least the {kept.length} papers)</span>
-            </span>
-          ) : (
-            <span>Students reached <span className="field-note">(leave empty to use the number of sheets)</span></span>
-          )}
+          <span>
+            Students who came{' '}
+            <span className="field-note">(from the attendance: at least the {kept.length} papers)</span>
+          </span>
           <input className="input" type="text" inputMode="numeric" maxLength={6} autoComplete="off" value={reached}
-            placeholder={handsOn ? 'e.g. 60' : String(kept.length)} disabled={busy !== ''}
-            onChange={e => setReached(e.target.value)} />
+            placeholder="e.g. 60" disabled={busy !== ''} onChange={e => setReached(e.target.value)} />
         </label>
-      )}
-      {(admin || handsOn) && (
         <label className="field min-w-0">
           <span>
             Girls among them{' '}
-            <span className="field-note">{handsOn ? '(from the attendance: not more than the students)' : '(leave empty if not known)'}</span>
+            <span className="field-note">(not more than the students who came)</span>
           </span>
           <input className="input" type="text" inputMode="numeric" maxLength={6} autoComplete="off" value={girls}
-            placeholder={handsOn ? 'e.g. 28' : ''} disabled={busy !== ''} onChange={e => setGirls(e.target.value)} />
+            placeholder="e.g. 28" disabled={busy !== ''} onChange={e => setGirls(e.target.value)} />
         </label>
-      )}
+      </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-primary btn-small" disabled={busy !== ''} onClick={saveForm}>
           {busy === 'save' ? 'Saving…' : 'Save'}
@@ -231,15 +218,55 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
           </div>
         )}
         {!editing && (
-          <Notice tone="success" title={`Submitted by ${whoDid(batch.submitted_by || '', me.user)}, ${friendlyDate(batch.submitted_at)}`}>
+          <Notice tone={batch.approved_at ? 'success' : 'info'}
+            title={batch.approved_at
+              ? `Approved by ${whoDid(batch.approved_by || '', me.user)}, ${friendlyDate(batch.approved_at)}`
+              : `Submitted by ${whoDid(batch.submitted_by || '', me.user)}, ${friendlyDate(batch.submitted_at)}. Waiting for the admin's approval.`}>
             <p className="m-0">
-              {admin ? 'Open it again to send it back to the teacher for changes.' : 'An admin can open it again if something needs to change.'}
+              {admin
+                ? (batch.approved_at ? 'Approved is final. You can still correct a sheet here, or take the approval back.'
+                  : 'Check it, then approve it, or send it back to the teacher with a note.')
+                : (batch.approved_at ? 'The admin approved it. This is final.'
+                  : 'The admin checks it and approves it, or sends it back to you with a note.')}
             </p>
-            {admin && (
-              <button type="button" className="btn btn-secondary btn-small mt-3" disabled={busy !== ''}
-                onClick={() => run('reopen', () => api.post<Batch>(`/api/batches/${batch.id}/reopen`))}>
-                {busy === 'reopen' ? 'Opening…' : 'Open it again'}
-              </button>
+            {admin && note === null && (
+              <span className="mt-3 flex flex-wrap gap-2">
+                {batch.approved_at ? (
+                  <button type="button" className="btn btn-secondary btn-small" disabled={busy !== ''}
+                    onClick={() => run('approve', () => api.post<Batch>(`/api/batches/${batch.id}/approve`, { undo: true }))}>
+                    {busy === 'approve' ? 'Saving…' : 'Take the approval back'}
+                  </button>
+                ) : (
+                  <button type="button" className="btn btn-primary btn-small" disabled={busy !== ''}
+                    onClick={() => run('approve', () => api.post<Batch>(`/api/batches/${batch.id}/approve`))}>
+                    <IconCheck size={18} />
+                    {busy === 'approve' ? 'Approving…' : 'Approve'}
+                  </button>
+                )}
+                <button type="button" className="btn btn-secondary btn-small" disabled={busy !== ''} onClick={() => setNote('')}>
+                  Send it back
+                </button>
+              </span>
+            )}
+            {admin && note !== null && (
+              <div className="mt-3 flex flex-col gap-2">
+                <label className="field min-w-0">
+                  <span>What should the teacher fix? <span className="field-note">(they see this note)</span></span>
+                  <textarea className="input min-h-[88px] py-2.5" maxLength={1000} value={note} disabled={busy !== ''}
+                    onChange={e => setNote(e.target.value)} />
+                </label>
+                <span className="flex flex-wrap gap-2">
+                  <button type="button" className="btn btn-primary btn-small" disabled={busy !== ''}
+                    onClick={async () => {
+                      if (await run('reopen', () => api.post<Batch>(`/api/batches/${batch.id}/reopen`, { note }))) setNote(null);
+                    }}>
+                    {busy === 'reopen' ? 'Sending…' : 'Send it back'}
+                  </button>
+                  <button type="button" className="btn btn-quiet btn-small" disabled={busy !== ''} onClick={() => setNote(null)}>
+                    Cancel
+                  </button>
+                </span>
+              </div>
             )}
           </Notice>
         )}
@@ -248,30 +275,32 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
     );
   }
 
-  const steps = batchSteps(batch, sheets, handsOnMax, handsOnPass);
+  const steps = batchSteps(batch, sheets, handsOnMax, handsOnPass, !test.roll_optional);
   const flagged = steps.check + steps.unread;
-  // The steps are numbered as they show: the details step is there only while a paper lacks a
-  // gender, a school or a grade, and the activity step only when the key takes a score.
+  // The steps are numbered as they show: the details step is there only while a paper lacks a school,
+  // a grade or a roll number, the twins step only while a student may be on the list twice, and the
+  // activity step only when the key takes a score.
   const lack = lackText(steps);
   const detailsStep = lack ? 2 : 0;
-  const handsOnStep = handsOnMax != null ? (detailsStep ? 3 : 2) : 0;
-  const placeStep = (handsOnStep || detailsStep || 1) + 1;
+  const twinsStep = steps.twins ? (detailsStep || 1) + 1 : 0;
+  const handsOnStep = handsOnMax != null ? (twinsStep || detailsStep || 1) + 1 : 0;
+  const placeStep = (handsOnStep || twinsStep || detailsStep || 1) + 1;
   const submitStep = placeStep + 1;
   // What the place step still asks for: the district and block, the students in the challenge and
   // the girls among them.
   const placeAsks = [...steps.missing.map(m => `the ${m}`),
-    ...(steps.reached === 'missing' ? ['the students in the hands-on challenge'] : []),
+    ...(steps.reached === 'missing' ? ['the students who came'] : []),
     ...(steps.girls === 'missing' ? ['the girls among them'] : [])];
   const placeAsksText = placeAsks.length <= 1 ? placeAsks.join('')
     : `${placeAsks.slice(0, -1).join(', ')} and ${placeAsks[placeAsks.length - 1]}`;
   const placeTodo = placeAsks.length > 0 || steps.reached !== '' || steps.girls !== '';
-  // Submit waits for the sheets, each student's gender, school and grade, every activity score (only
-  // students who passed the challenge write the test, so each paper has one) and the place, the
-  // same rules as the server's.
-  const waitsFor = [flagged > 0 && 1, detailsStep > 0 && detailsStep, steps.noActivity > 0 && handsOnStep,
-    placeTodo && placeStep].filter(Boolean) as number[];
+  // Submit waits for the sheets, each student's school, grade and roll number, no student twice, every
+  // activity score (only students who passed the challenge write the test, so each paper has one), the
+  // place and the students who came, the same rules as the server's.
+  const waitsFor = [flagged > 0 && 1, detailsStep > 0 && detailsStep, twinsStep > 0 && twinsStep,
+    steps.noActivity > 0 && handsOnStep, placeTodo && placeStep].filter(Boolean) as number[];
   const blocked = steps.kept === 0 || waitsFor.length > 0;
-  let submitHint = 'Everything is ready. After you submit, only an admin can change this batch.';
+  let submitHint = 'Everything is ready. After you submit, the admin checks it and approves it or sends it back.';
   if (steps.kept === 0) submitHint = 'There are no sheets in this batch yet.';
   else if (waitsFor.length) {
     const list = waitsFor.length > 1 ? `${waitsFor.slice(0, -1).join(', ')} and ${waitsFor[waitsFor.length - 1]}` : `${waitsFor[0]}`;
@@ -281,6 +310,12 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
   return (
     <section aria-labelledby="ignite-title" className="card flex flex-col gap-3.5">
       <h2 id="ignite-title" className="section-title">What is left to do</h2>
+      {batch.returned_at && (
+        <Notice tone="warn" title={`Sent back by ${whoDid(batch.returned_by || '', me.user)}, ${friendlyDate(batch.returned_at)}`}>
+          <p className="m-0 whitespace-pre-line break-words">{batch.returned_note || 'No note was added.'}</p>
+          <p className="m-0 mt-1">Fix it, then submit again.</p>
+        </Notice>
+      )}
       <ol className="m-0 flex list-none flex-col p-0">
         <Step n={1} state={flagged ? 'todo' : 'done'} title="Check the flagged sheets" pill={flagged ? `${flagged} left` : undefined}>
           <p className="hint">
@@ -300,6 +335,15 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
                 The whole session has one grade? Type it once in step {placeStep}, under “Where the test was taken”.
               </p>
             )}
+          </Step>
+        )}
+
+        {twinsStep > 0 && (
+          <Step n={twinsStep} state="todo" title="Keep each student once" pill={`${steps.twins} papers`}>
+            <p className="hint">
+              {twinsText(steps.twins)}. In the list below, leave out the extra paper, or say they are different
+              students. Submit waits for every one.
+            </p>
           </Step>
         )}
 
@@ -336,8 +380,7 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
               {girlsLine && <p className="hint">{girlsLine}</p>}
               {steps.reached === 'fewer' && (
                 <p className="hint text-sun-ink">
-                  That is fewer than the {steps.kept} papers. Everyone who wrote the test did the challenge first, so
-                  correct the number.
+                  That is fewer than the {steps.kept} papers. Everyone who wrote the test came, so correct the number.
                 </p>
               )}
               {steps.girls === 'more' && (
@@ -353,7 +396,7 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
           <button type="button" className="btn btn-primary w-full" disabled={blocked || busy !== ''}
             onClick={() => run('submit', () => api.post<Batch>(`/api/batches/${batch.id}/submit`))}>
             <IconCheck />
-            {busy === 'submit' ? 'Submitting…' : 'Submit this batch'}
+            {busy === 'submit' ? 'Submitting…' : batch.returned_at ? 'Submit again' : 'Submit this batch'}
           </button>
           <p className="hint">{submitHint}</p>
         </Step>

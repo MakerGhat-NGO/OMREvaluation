@@ -27,6 +27,8 @@ def submit(client, test, state, name, students, headers=ADMIN, **details):
         s = upload(client, b["id"], "filled_sheet.jpg", headers=headers)[0]
         sheets.append(patch_sheet(client, s, headers=headers, confirm=True,
                                   fields={"Name": student, "gender": gender}).json)
+    came = {"students_reached": len(students), "girls_reached": sum(1 for _, g in students if g == "Female")}
+    assert client.patch(f"/api/batches/{b['id']}", json=came, headers=headers).status_code == 200
     r = client.post(f"/api/batches/{b['id']}/submit", headers=headers)
     assert r.status_code == 200, r.json
     return b, sheets
@@ -160,11 +162,13 @@ def test_a_sheet_left_out_is_hidden_unless_asked_for(client, data):
     assert students(client, "?flag=duplicate")["total"] == 0
 
 
-def test_a_student_without_a_gender_is_flagged_as_missing_something(client, data):
+def test_a_student_without_a_gender_is_not_missing_something(client, data):
+    """A gender on each paper is optional since the call on 1 December: an empty one is shown, not flagged."""
     sheet = data["two"][1][0]
     assert patch_sheet(client, sheet, fields={"gender": ""}).status_code == 200
-    got = students(client, "?flag=missing")
-    assert got["total"] == 1 and got["rows"][0]["missing"] == ["gender"] and got["rows"][0]["gender"] == ""
+    assert students(client, "?flag=missing")["total"] == 0
+    row = next(r for r in students(client)["rows"] if r["sheet_id"] == sheet["id"])
+    assert row["gender"] == "" and row["missing"] == []
 
 
 # ---- the sessions and the strip of numbers -----------------------------------------------------------
@@ -179,10 +183,10 @@ def test_the_sessions_and_the_strip_of_numbers(client, data):
     one = sessions[2]
     assert (one["girls_on_papers"], one["boys_on_papers"], one["students_reached"], one["girls_reached"]) == (1, 1, 30, 12)
     assert one["changed"] == 2 and one["duplicates"] == 1 and one["missing"] == 0 and one["fellow"] == "Admin"
-    assert totals["sessions"] == 3 and totals["students"] == 4 and totals["came"] == 30
+    assert totals["sessions"] == 3 and totals["students"] == 4 and totals["came"] == 32
     # Girls %: the girls who came over the students who came (the master's Overview column M), for the
     # sessions where both were typed.
-    assert totals["girls_percent"] == pytest.approx(12 / 30)
+    assert totals["girls_percent"] == pytest.approx(14 / 32)   # the other two sessions: 1 girl of 1
     assert totals["girls_on_papers"] == 3 and totals["boys_on_papers"] == 1 and totals["duplicates"] == 2
     assert options["districts"] == ["Nashik"] and options["grades"] == ["6", "7"]
     assert [b["block"] for b in options["blocks"]] == ["Dindori", "Yeola"]
@@ -246,3 +250,34 @@ def test_the_workbook_keeps_dates_percentages_and_the_header(client, data):
     assert isinstance(day.value, datetime) and day.value.date().isoformat() == "2026-11-02"
     percent = ws.cell(row=2, column=header.index("Percentage") + 1)
     assert percent.number_format == "0.0%" and 0 <= percent.value <= 1
+
+
+# ---- approval and the students reached (the call on 1 December) -------------------------------------
+
+def test_the_sessions_say_whether_the_admin_approved_them(client, data):
+    one = data["one"][0]["id"]
+    assert client.post(f"/api/batches/{one}/approve", headers=ADMIN).status_code == 200
+    r = client.get(f"{BASE}/sessions", headers=ADMIN).json
+    assert r["totals"]["approved"] == 1 and r["totals"]["waiting"] == 2
+    assert [s["approved_by"] for s in r["sessions"] if s["id"] == one] == ["admin@example.org"]
+    assert students(client, "?status=approved")["total"] == 2
+    assert students(client, "?status=waiting")["total"] == 2
+
+
+def test_the_admin_types_the_students_reached_in_each_block(client, data, teacher):
+    """A box for the total reached in a block; the students assessed are counted from the papers."""
+    blocks = {b["block"]: b for b in client.get(f"{BASE}/reach", headers=ADMIN).json["blocks"]}
+    assert set(blocks) == {"Dindori", "Yeola"}
+    assert (blocks["Dindori"]["assessed"], blocks["Dindori"]["came"], blocks["Dindori"]["students_reached"]) == (3, 3, None)
+    body = {"district": DETAILS["district"], "block": "dindori ", "students_reached": 273}
+    assert client.put(f"{BASE}/reach", json=body, headers=teacher).status_code == 403
+    assert client.put(f"{BASE}/reach", json={**body, "students_reached": 2.5}, headers=ADMIN).status_code == 400
+    assert client.put(f"{BASE}/reach", json=body, headers=ADMIN).status_code == 200
+    blocks = {b["block"]: b for b in client.get(f"{BASE}/reach", headers=ADMIN).json["blocks"]}
+    assert blocks["Dindori"]["students_reached"] == 273 and len(blocks) == 2
+    # A block with no papers yet can be typed too; empty clears it.
+    client.put(f"{BASE}/reach", json={"district": "Nashik", "block": "Satana", "students_reached": 40}, headers=ADMIN)
+    assert {b["block"] for b in client.get(f"{BASE}/reach", headers=ADMIN).json["blocks"]} == {"Dindori", "Yeola", "Satana"}
+    client.put(f"{BASE}/reach", json={**body, "students_reached": ""}, headers=ADMIN)
+    blocks = {b["block"]: b for b in client.get(f"{BASE}/reach", headers=ADMIN).json["blocks"]}
+    assert blocks["Dindori"]["students_reached"] is None

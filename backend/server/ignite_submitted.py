@@ -31,7 +31,7 @@ EXTRA_HEADER = ["Percentage with activity", "Changed after the scan", "Possible 
 # What a person types after the scan, not something the scan read: filling an empty box is not a
 # correction, replacing a value is.
 _TYPED = {"Hands-on score", "School", "Grade"}
-_NOT_VALUES = {"Checked", "Typed in by hand", "First reading put back", "Left out"}
+_NOT_VALUES = {"Checked", "Typed in by hand", "First reading put back", "Left out", "Not the same student"}
 FLAGS = ("changed", "duplicate", "missing", "hand", "left_out")
 FIELD_OF = {"Name": "student", "gender": "gender", "Hands-on score": "hands_on", "School": "school", "Grade": "grade"}
 
@@ -107,8 +107,9 @@ def build_rows(batches, names: Dict[str, str], old_rows=()) -> List[dict]:
                 "scan": scan_label(s),
                 "left_out": bool(s.left_out), "by_hand": bool(s.entered_by_hand), "checked": bool(s.confirmed_by),
                 "changed": changed, "was": {FIELD_OF.get(w, w): v for w, v in was.items()},
-                "missing": [what for what, value in (("gender", gender), ("school", school), ("grade", grade)) if not value],
-                "duplicate": 0, "old": False, "source": "", "saved_score": None, "said": {},
+                # A gender is optional on a paper since the call on 1 December: only the school and grade are needed.
+                "missing": [what for what, value in (("school", school), ("grade", grade)) if not value],
+                "approved": bool(b.approved_at), "duplicate": 0, "old": False, "source": "", "saved_score": None, "said": {},
                 "_order": ("1", b.assessed_on.isoformat() if b.assessed_on else "9999", key(b.district), key(b.block),
                            b.created_at.isoformat() if b.created_at else "", b.id, s.source_name, s.page_no),
                 "_dup": (school_key(name), school_key(school)) if name else None,
@@ -151,6 +152,8 @@ def filter_rows(rows: List[dict], args) -> List[dict]:
     district, block = key(args.get("district")), place_key(args.get("block")) if args.get("block") else ""
     fellow = key(args.get("fellow"))
     source = args.get("source") if args.get("source") in ("app", "old") else ""
+    # status=waiting: submitted sessions the admin has not approved yet; status=approved: approved ones.
+    status = args.get("status") if args.get("status") in ("waiting", "approved") else ""
     grade = clean_grade(args.get("grade")) if args.get("grade") else ""
     school = school_key(args.get("school")) if args.get("school") else ""
     since, until = _day(args.get("from")), _day(args.get("to"))
@@ -168,6 +171,8 @@ def filter_rows(rows: List[dict], args) -> List[dict]:
         if fellow and fellow not in (r["fellow_email"].lower(), key(r["fellow"])):
             continue
         if source and r["old"] != (source == "old"):
+            continue
+        if status and (r["old"] or bool(r.get("approved")) != (status == "approved")):
             continue
         if grade and r["grade"] != grade:
             continue
@@ -226,6 +231,7 @@ def sessions_of(rows: List[dict], batches) -> List[dict]:
             "changed": sum(1 for r in mine if r["changed"]), "duplicates": sum(1 for r in mine if r["duplicate"]),
             "missing": sum(1 for r in mine if r["missing"]), "by_hand": sum(1 for r in mine if r["by_hand"]),
             "dashboard_left_out": bool(b.dashboard_left_out),
+            "approved_at": b.approved_at.isoformat() if b.approved_at else None, "approved_by": b.approved_by or "",
         })
     # The latest submission first: what an admin wants to know is what is new.
     out.sort(key=lambda s: s["submitted_at"] or "", reverse=True)
@@ -248,7 +254,33 @@ def totals_of(rows: List[dict], sessions: List[dict]) -> dict:
             "average_percent": _mean(r["percent"] for r in rows), "average_combined": _mean(r["combined"] for r in rows),
             "changed": sum(1 for r in rows if r["changed"]), "duplicates": sum(1 for r in rows if r["duplicate"]),
             "missing": sum(1 for r in rows if r["missing"]),
-            "from_app": sum(1 for r in rows if not r["old"]), "from_old": sum(1 for r in rows if r["old"])}
+            "from_app": sum(1 for r in rows if not r["old"]), "from_old": sum(1 for r in rows if r["old"]),
+            "waiting": sum(1 for s in sessions if not s["approved_at"]),
+            "approved": sum(1 for s in sessions if s["approved_at"])}
+
+
+def reach_of(rows: List[dict], sessions: List[dict], typed) -> List[dict]:
+    """One row for each block of the data: the students reached an admin typed for it (typed: the
+    IgniteReach rows), the students who came as the fellows typed them on their sessions, and the students
+    assessed, counted from the papers (the old master sheet's and every submitted session's, left out ones
+    not counted). A block typed for that has no papers yet is there too."""
+    blocks: Dict[str, dict] = {}
+
+    def block(district, name):
+        k = f"{key(district)}|{place_key(name)}"
+        return blocks.setdefault(k, {"place": k, "district": district or "", "block": name or "",
+                                     "students_reached": None, "came": None, "assessed": 0})
+    for r in rows:
+        if not r["left_out"]:
+            block(r["district"], r["block"])["assessed"] += 1
+    for x in sessions:
+        if x["students_reached"] is not None:
+            b = block(x["district"], x["block"])
+            b["came"] = (b["came"] or 0) + x["students_reached"]
+    for t in typed:
+        b = blocks.get(t.place) or block(t.district, t.block)
+        b["students_reached"] = t.students_reached
+    return sorted(blocks.values(), key=lambda b: (b["district"].lower(), b["block"].lower()))
 
 
 def _grade_order(grade: str):

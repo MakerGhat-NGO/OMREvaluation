@@ -9,6 +9,8 @@ from server.ignite import skill_scores
 from .conftest import ADMIN, TEACHER, make_app
 from .test_api import make_batch, make_state, make_test, upload
 
+# The students who came and the girls among them: needed by Submit for every session.
+CAME = {"students_reached": 50, "girls_reached": 20}
 DETAILS = {"district": "Nashik", "block": "Dindori", "school": "ZP School Chandanpur", "grade": "7",
            "assessed_on": "2026-11-02"}
 
@@ -96,10 +98,11 @@ def test_a_batch_carries_its_school_details(client):
     assert places["block_names"] == {"devla": "Deola"}
 
 
-def test_only_an_admin_sets_students_reached(client, teacher):
+def test_the_teacher_types_the_students_who_came(client, teacher):
+    """Since the call on 1 December every session asks for the students who came, so the teacher types it."""
     b = make_batch(client, make_test(client)["id"])
     r = client.patch(f"/api/batches/{b['id']}", json={"students_reached": 60}, headers=teacher)
-    assert r.status_code == 403
+    assert r.status_code == 200 and r.json["students_reached"] == 60
     r = client.patch(f"/api/batches/{b['id']}", json={"students_reached": 60}, headers=ADMIN)
     assert r.status_code == 200 and r.json["students_reached"] == 60
     assert client.patch(f"/api/batches/{b['id']}", json={"students_reached": 2.5}, headers=ADMIN).status_code == 400
@@ -120,7 +123,7 @@ def test_with_an_activity_score_submit_waits_for_the_scores_and_the_students(cli
     assert r.status_code == 400 and r.json["error"] == "1 paper has no activity score yet. Type it first."
     patch_sheet(client, s, hands_on_score=4)
     r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
-    assert r.status_code == 400 and "how many students did the hands-on challenge" in r.json["error"]
+    assert r.status_code == 400 and r.json["error"] == "type how many students came first"
 
     # Here the teacher types it, not only an admin; fewer than the papers is refused.
     r = client.patch(f"/api/batches/{b['id']}", json={"students_reached": 0}, headers=teacher)
@@ -130,7 +133,7 @@ def test_with_an_activity_score_submit_waits_for_the_scores_and_the_students(cli
 
     # A second paper arrives after the count was typed: still at least as many as the papers.
     s2 = upload(client, b["id"], "filled_sheet.jpg")[0]
-    patch_sheet(client, s2, confirm=True, hands_on_score=2)
+    patch_sheet(client, s2, confirm=True, hands_on_score=2, fields={"Name": "Second Student"})
     assert client.patch(f"/api/batches/{b['id']}", json={"students_reached": 1}, headers=ADMIN).status_code == 400
 
     # The master sheet's "girls who came": typed with the students, and never more than them.
@@ -145,10 +148,17 @@ def test_with_an_activity_score_submit_waits_for_the_scores_and_the_students(cli
     assert r.status_code == 200 and r.json["submitted_at"]
 
 
-def test_without_an_activity_score_submit_asks_for_neither(client):
+def test_without_an_activity_score_submit_still_asks_for_the_students_and_the_girls(client):
+    """The call on 1 December: girls % is the girls who came over the students who came, for every session."""
     b = make_batch(client, make_test(client)["id"])
     client.patch(f"/api/batches/{b['id']}", json=DETAILS, headers=ADMIN)
     patch_sheet(client, upload(client, b["id"], "filled_sheet.jpg")[0], confirm=True)
+    r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
+    assert r.status_code == 400 and r.json["error"] == "type how many students came first"
+    client.patch(f"/api/batches/{b['id']}", json={"students_reached": 30}, headers=ADMIN)
+    r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
+    assert r.status_code == 400 and r.json["error"] == "type how many of those students were girls first"
+    client.patch(f"/api/batches/{b['id']}", json={"girls_reached": 12}, headers=ADMIN)
     assert client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN).status_code == 200
 
 
@@ -403,6 +413,7 @@ def test_a_batch_is_submitted_only_when_every_sheet_is_settled(client, teacher):
     r = submit()
     assert r.status_code == 400 and r.json["error"] == "add the school of this batch first"
     client.patch(f"/api/batches/{b['id']}", json=DETAILS, headers=teacher)
+    client.patch(f"/api/batches/{b['id']}", json=CAME, headers=teacher)
 
     r = submit()
     assert r.status_code == 200 and r.json["submitted_by"] == "teacher@example.org" and r.json["submitted_at"]
@@ -456,9 +467,12 @@ def checked_sheet(client, batch, **fields):
 
 
 def session(client, test, name="Ramnagar 7", **details):
+    """A session with its place, and the students who came and the girls among them typed."""
     state = make_state(client)
-    return client.post("/api/batches", headers=ADMIN,
-                       json={"test_id": test["id"], "state_id": state["id"], "name": name, **{**DETAILS, **details}}).json
+    b = client.post("/api/batches", headers=ADMIN,
+                    json={"test_id": test["id"], "state_id": state["id"], "name": name, **{**DETAILS, **details}}).json
+    assert client.patch(f"/api/batches/{b['id']}", json=CAME, headers=ADMIN).status_code == 200
+    return b
 
 
 def submit_error(client, batch):
@@ -466,15 +480,105 @@ def submit_error(client, batch):
     return r.json.get("error") if r.status_code == 400 else r.status_code
 
 
-def test_submit_waits_for_a_gender_for_every_student(client):
+def test_a_gender_on_each_paper_is_optional(client):
+    """The call on 1 December: a fellow may add each student's gender, but Submit does not wait for it."""
     b = session(client, make_test(client))
-    s = checked_sheet(client, b, gender="")
-    assert submit_error(client, b) == "1 paper has no gender yet. Mark Male or Female first."
-    second = checked_sheet(client, b, gender="")
-    assert submit_error(client, b) == "2 papers have no gender yet. Mark Male or Female first."
-    patch_sheet(client, s, fields={"gender": "Male"})
-    patch_sheet(client, second, fields={"gender": "female"})
+    checked_sheet(client, b, gender="", Name="Asha Kale")
+    checked_sheet(client, b, gender="", Name="Ravi More")
     assert submit_error(client, b) == 200
+
+
+def test_with_roll_numbers_used_every_paper_needs_one(client):
+    """The answer key uses roll numbers unless "These sheets have no roll number" is ticked: then every paper
+    needs one before Submit (marking the sheet as checked is not enough)."""
+    t = make_test(client)
+    b = session(client, t)
+    s = checked_sheet(client, b, **{"Roll Number": ""})
+    assert submit_error(client, b) == ('1 paper has no roll number yet. Type it on each sheet first, or tick '
+                                       '"These sheets have no roll number" on the answer key.')
+    patch_sheet(client, s, fields={"Roll Number": "17"})
+    assert submit_error(client, b) == 200
+    # Ticked on the key: a blank roll number holds nothing back.
+    t2 = make_test(client)
+    client.put(f"/api/tests/{t2['id']}/ignite", json={"roll_optional": True}, headers=ADMIN)
+    b2 = session(client, t2, name="Hill School")
+    checked_sheet(client, b2, **{"Roll Number": ""})
+    assert submit_error(client, b2) == 200
+
+
+def test_the_same_student_twice_is_settled_before_submit(client):
+    """The same name and grade twice in one session: the fellow leaves out the extra paper, or says the two
+    are different students. A later change of the name asks again."""
+    b = session(client, make_test(client))
+    first = checked_sheet(client, b, Name="Asha Kale")
+    second = checked_sheet(client, b, Name="asha  kale")
+    third = checked_sheet(client, b, Name="Ravi More")
+    listed = {x["id"]: x["duplicate_of"] for x in client.get(f"/api/batches/{b['id']}/sheets", headers=ADMIN).json}
+    assert listed == {first["id"]: [second["id"]], second["id"]: [first["id"]], third["id"]: []}
+    assert submit_error(client, b) == ("2 papers look like the same student twice (same name and grade). Leave out "
+                                       "the extra paper, or say they are different students.")
+    # Another grade for one of them: two students.
+    patch_sheet(client, second, grade="8")
+    assert submit_error(client, b) == 200
+    client.post(f"/api/batches/{b['id']}/reopen", headers=ADMIN)
+    patch_sheet(client, second, grade="7")
+    assert submit_error(client, b).startswith("2 papers look like")
+    # "They are different students": settled, and no correction is counted on the Data page.
+    r = patch_sheet(client, first, not_duplicate=True)
+    assert r.status_code == 200
+    assert all(not x["duplicate_of"] for x in client.get(f"/api/batches/{b['id']}/sheets", headers=ADMIN).json)
+    # The third paper renamed to the same name: asked again (it was not part of the answer).
+    patch_sheet(client, third, fields={"Name": "Asha Kale"})
+    assert submit_error(client, b).startswith("3 papers look like")
+    # Leaving out the extra papers settles it too.
+    patch_sheet(client, third, left_out=True)
+    assert submit_error(client, b) == 200
+
+
+def test_the_admin_approves_or_sends_back_with_a_note(client, teacher):
+    """The call on 1 December: the admin's approval is the final submit. The admin can send a session back with a note
+    (the fellow sees it until the next Submit), and the admin can still correct it."""
+    t = make_test(client)
+    state = make_state(client)
+    b = client.post("/api/batches", headers=teacher,
+                    json={"test_id": t["id"], "state_id": state["id"], "name": "Lotus Primary School", **DETAILS}).json
+    s = upload(client, b["id"], "filled_sheet.jpg", headers=teacher)[0]
+    patch_sheet(client, s, teacher, confirm=True)
+    client.patch(f"/api/batches/{b['id']}", json=CAME, headers=teacher)
+    approve = lambda body=None, who=ADMIN: client.post(f"/api/batches/{b['id']}/approve", json=body or {}, headers=who)  # noqa: E731
+    assert approve().status_code == 400                                     # not submitted yet
+    assert client.post(f"/api/batches/{b['id']}/submit", headers=teacher).status_code == 200
+    assert approve(who=teacher).status_code == 403
+    # Sent back, with a note.
+    assert client.post(f"/api/batches/{b['id']}/reopen", json={"note": "Roll 12 is   Asha"}, headers=teacher).status_code == 403
+    r = client.post(f"/api/batches/{b['id']}/reopen", json={"note": "Roll 12 is   Asha"}, headers=ADMIN)
+    assert r.status_code == 200 and r.json["submitted_at"] is None
+    assert r.json["returned_note"] == "Roll 12 is Asha" and r.json["returned_by"] == "admin@example.org"
+    assert patch_sheet(client, s, teacher, fields={"Name": "Asha Kale"}).status_code == 200
+    r = client.post(f"/api/batches/{b['id']}/submit", headers=teacher)
+    assert r.status_code == 200 and r.json["returned_note"] == "" and r.json["approved_at"] is None
+    # Approved: final. The admin can still correct it; the approval can be taken back.
+    r = approve()
+    assert r.status_code == 200 and r.json["approved_at"] and r.json["approved_by"] == "admin@example.org"
+    assert patch_sheet(client, s, teacher, fields={"Name": "Asha K"}).status_code == 403
+    assert patch_sheet(client, s, ADMIN, fields={"Name": "Asha Kale"}).status_code == 200
+    r = approve({"undo": True})
+    assert r.status_code == 200 and r.json["approved_at"] is None and r.json["submitted_at"]
+
+
+def test_the_answer_keys_grade_is_a_new_sessions_grade(client):
+    """The call on 1 December: the grade is set on the answer key; a session takes it unless one is typed,
+    and a student of another class gets their own."""
+    t = make_test(client)
+    r = client.put(f"/api/tests/{t['id']}/ignite", json={"grade": "7th"}, headers=ADMIN)
+    assert r.status_code == 200 and r.json["grade"] == "7"
+    b = session(client, t, grade="")
+    assert b["grade"] == "7"
+    s = checked_sheet(client, b)
+    assert s["grade"] == "7"
+    assert patch_sheet(client, s, grade="6").json["grade"] == "6"
+    assert submit_error(client, b) == 200
+    assert session(client, t, name="Hill School", grade="8")["grade"] == "8"
 
 
 def test_a_session_with_many_schools_needs_the_school_of_each_student(client):

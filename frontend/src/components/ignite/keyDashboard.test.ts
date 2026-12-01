@@ -59,11 +59,13 @@ test('what is sent with the key', () => {
   const d = dashboardFrom(key);
   expect(dashboardPayload({ ...d, handsOnMax: '5', handsOnPass: '3', rollOptional: true }, 6)).toEqual({
     skill_map: { q1: 'Logic', q2: 'Logic', q3: 'Logic', q4: 'Data', q6: 'Data' },
-    hands_on_max: 5, hands_on_pass: 3, roll_optional: true,
+    hands_on_max: 5, hands_on_pass: 3, roll_optional: true, grade: '',
   });
   // No highest mark: no hands-on marks go at all, whatever the pass box holds.
   expect(dashboardPayload({ ...d, handsOnMax: '', handsOnPass: '3' }, 6)).toMatchObject({ hands_on_max: null, hands_on_pass: null });
   expect(dashboardPayload({ ...d, handsOnMax: '5', handsOnPass: ' ' }, 6)).toMatchObject({ hands_on_max: 5, hands_on_pass: null });
+  // The grade a new session takes (the call on 1 December), trimmed.
+  expect(dashboardPayload({ ...d, grade: ' 7 ' }, 6)).toMatchObject({ grade: '7' });   // trimmed; the server spells it
 });
 
 test('checks that every question has a skill', () => {

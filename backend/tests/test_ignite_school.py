@@ -89,6 +89,7 @@ def test_a_batch_that_names_no_school_still_waits_for_one(client, base):
     r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
     assert r.status_code == 400 and r.json["error"] == "add the school of this batch first"
     client.patch(f"/api/batches/{b['id']}", headers=ADMIN, json={"schools": ["Lotus Primary School"]})
+    client.patch(f"/api/batches/{b['id']}", headers=ADMIN, json={"students_reached": 1, "girls_reached": 1})
     assert client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN).status_code == 200
 
 

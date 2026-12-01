@@ -62,7 +62,7 @@ function SchoolsField({ value, options, disabled, className, onChange }: {
 }
 
 export default function DetailFields({ value, onChange, places, stateId, disabled, oneColumn, showSchools = true,
-  showCluster = true, part = 'all', needed = false }: {
+  showCluster = false, part = 'all', needed = false, keyGrade }: {
   value: BatchDetails;
   onChange: (patch: Partial<BatchDetails>) => void;
   /** Names typed on earlier batches; null while they load or when they could not be loaded. */
@@ -74,13 +74,16 @@ export default function DetailFields({ value, onChange, places, stateId, disable
   /** False where the school is chosen above the form (the Check page, for a batch of one school): the list
    *  of schools is then left out, so the school is not asked for twice. */
   showSchools?: boolean;
-  /** False where the cluster is not asked for (the Check page). */
+  /** The cluster is not asked for since the call on 1 December (the admin's filters show a fellow's schools). */
   showCluster?: boolean;
   /** 'place': only the district and the block, as two boxes of the form around them (the Check page puts them
    *  between the state and the school); 'rest': the boxes after them. 'all': everything, in a grid of its own. */
   part?: 'all' | 'place' | 'rest';
   /** Marks the district and the block as needed (checking does not start without them). */
   needed?: boolean;
+  /** The answer key's grade, where the key is chosen above (the Check page): the session takes it when the
+   *  grade is left empty, and the box says so. undefined: not said. */
+  keyGrade?: string;
 }) {
   const suggest = suggestionsFor(places, stateId, value);
   // The team said no more papers come for a block marked Completed: the teacher is told at once,
@@ -108,12 +111,20 @@ export default function DetailFields({ value, onChange, places, stateId, disable
   const rest = (
     <>
       <div className={`grid grid-cols-2 gap-4 ${wide || ''}`}>
-        <SuggestBox label="Grade" value={value.grade} options={suggest.grades} placeholder="e.g. 7" maxLength={50}
+        <SuggestBox label="Grade" value={value.grade} options={suggest.grades} maxLength={50}
+          placeholder={keyGrade ? `${keyGrade}, from the answer key` : 'e.g. 7'}
           disabled={disabled} onChange={grade => onChange({ grade })} />
         {/* A test cannot have been taken after today. The calendar opens leftwards: the box is at the card's right edge. */}
         <DayPicker label="Date of the test" value={value.assessed_on} max={todayInIndia()} disabled={disabled} alignRight
           onChange={assessed_on => onChange({ assessed_on })} />
       </div>
+      {keyGrade !== undefined && (
+        <p className={`hint ${wide || ''}`}>
+          {keyGrade ? `Left empty, the session takes grade ${keyGrade} from the answer key. ` : ''}
+          If the sheets are of several grades, pick the one most students are in, and change the others on each sheet
+          while checking.
+        </p>
+      )}
       {/* The master sheet's "Cluster (if get)": most sessions have none, so it is optional. */}
       {showCluster && (
         <label className={`field min-w-0 ${wide || ''}`}>

@@ -59,6 +59,8 @@ export interface SubmittedSession {
   average_percent: number | null; average_combined: number | null;
   changed: number; duplicates: number; missing: number; by_hand: number;
   dashboard_left_out: boolean;
+  /** The admin approved it (the final submit, the call on 1 December); null while it waits. */
+  approved_at: string | null; approved_by: string;
 }
 
 export interface SubmittedTotals {
@@ -70,6 +72,15 @@ export interface SubmittedTotals {
   changed: number; duplicates: number; missing: number;
   /** How many of the students are from the app's batches and how many from the old master sheet. */
   from_app: number; from_old: number;
+  /** Of the sessions: waiting for the admin's approval, and approved. */
+  waiting: number; approved: number;
+}
+
+/** One block: the students reached an admin typed, the students who came on the fellows' sessions and the
+ *  students assessed (counted from the papers, the old sheet's too). */
+export interface ReachBlock {
+  place: string; district: string; block: string;
+  students_reached: number | null; came: number | null; assessed: number;
 }
 
 /** What the loaded old master sheet is, and what loading it found. */
@@ -112,12 +123,22 @@ export interface Filters {
   session: string;
   /** Where the students come from: '' for everywhere, 'app' for the fellows' batches, 'old' for the old master sheet. */
   source: string;
+  /** '' for every session, 'waiting' for the ones the admin has not approved yet, 'approved'. */
+  status: string;
   flag: string[];
 }
 
 export const NO_FILTERS: Filters = {
-  district: '', block: '', fellow: '', grade: '', school: '', from: '', to: '', q: '', session: '', source: '', flag: [],
+  district: '', block: '', fellow: '', grade: '', school: '', from: '', to: '', q: '', session: '', source: '', status: '',
+  flag: [],
 };
+
+/** The choices of "Approval". */
+export const STATUSES: { value: string; label: string }[] = [
+  { value: '', label: 'Every session' },
+  { value: 'waiting', label: 'Waiting for approval' },
+  { value: 'approved', label: 'Approved' },
+];
 
 /** The choices of "Where from", as the server knows them. */
 export const SOURCES: { value: string; label: string }[] = [
@@ -136,7 +157,7 @@ export const FLAGS: { value: string; label: string }[] = [
 ];
 
 /** The filters that are one piece of text each (the switches are in flag). */
-export const TEXT_KEYS = ['district', 'block', 'fellow', 'grade', 'school', 'from', 'to', 'q', 'session', 'source'] as const;
+export const TEXT_KEYS = ['district', 'block', 'fellow', 'grade', 'school', 'from', 'to', 'q', 'session', 'source', 'status'] as const;
 
 export function filtersFromParams(params: URLSearchParams): Filters {
   const found: Filters = { ...NO_FILTERS, flag: (params.get('flag') || '').split(',').filter(f => FLAGS.some(x => x.value === f)) };

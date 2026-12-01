@@ -16,7 +16,7 @@ const session = (over: Partial<SubmittedSession> = {}): SubmittedSession => ({
   schools: ['ZPPS Sunderpur'], grade: '7', assessed_on: '2026-11-02', fellow: 'Asha', fellow_email: 'asha@example.org',
   submitted_at: new Date().toISOString(), submitted_by: 'asha@example.org', papers: 2, students_reached: 30, girls_reached: 12,
   girls_on_papers: 1, boys_on_papers: 1, hands_on_count: 2, average_percent: 0.72, average_combined: 0.7, changed: 1,
-  duplicates: 1, missing: 1, by_hand: 0, dashboard_left_out: false, ...over,
+  duplicates: 1, missing: 1, by_hand: 0, dashboard_left_out: false, approved_at: null, approved_by: '', ...over,
 });
 
 const row = (over: Partial<SubmittedRow> = {}): SubmittedRow => ({
@@ -48,7 +48,7 @@ const overview = (over: Partial<SubmittedOverview> = {}): SubmittedOverview => (
   sessions: [session()],
   totals: {
     sessions: 1, students: 2, came: 30, girls_percent: 0.4, girls_on_papers: 1, boys_on_papers: 1, with_activity: 2,
-    average_percent: 0.72, average_combined: 0.7, changed: 1, duplicates: 1, missing: 1, from_app: 2, from_old: 0,
+    average_percent: 0.72, average_combined: 0.7, changed: 1, duplicates: 1, missing: 1, from_app: 2, from_old: 0, waiting: 1, approved: 0,
   },
   options: {
     districts: ['Nashik'], blocks: [{ district: 'Nashik', block: 'Dindori' }, { district: 'Nashik', block: 'Yeola' }],

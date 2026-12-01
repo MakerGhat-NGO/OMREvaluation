@@ -85,6 +85,9 @@ class Test(Base):
     # The programme's master sheet has no roll number: an answer key can say the roll number is
     # not used, and a sheet is then not flagged for an empty one. NULL means it is used.
     roll_optional: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    # The grade the sheets of this key are usually from: a new session takes it as its own grade, and a
+    # student of another class gets their own on their sheet (the call on 1 December). NULL: none.
+    grade: Mapped[Optional[str]] = mapped_column(Unicode(50), nullable=True)
     batches: Mapped[list["Batch"]] = relationship(back_populates="test")
 
     @property
@@ -105,7 +108,8 @@ class Test(Base):
                 "marks_unmarked": self.marks_unmarked, "answer_key": self.answer_key,
                 "created_by": self.created_by, "created_at": iso(self.created_at),
                 "archived": self.archived, "skill_map": self.skill_map, "hands_on_max": self.hands_on_max,
-                "hands_on_pass": self.hands_on_pass, "roll_optional": bool(self.roll_optional)}
+                "hands_on_pass": self.hands_on_pass, "roll_optional": bool(self.roll_optional),
+                "grade": self.grade or ""}
 
 
 class State(Base):
@@ -157,6 +161,13 @@ class Batch(Base):
     submitted_by: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
     # An admin keeps a submitted batch out of the dashboard's numbers.
     dashboard_left_out: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    # The admin's check after Submit (the call on 1 December: the admin's approval is the final submit).
+    # Approved: done. Sent back: open again for the fellow, with the admin's note, until the next Submit.
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
+    returned_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    returned_by: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
+    returned_note: Mapped[Optional[str]] = mapped_column(Unicode(1000), nullable=True)
     test: Mapped[Test] = relationship(back_populates="batches")
     state: Mapped[Optional[State]] = relationship(back_populates="batches")
     sheets: Mapped[list["Sheet"]] = relationship(back_populates="batch", cascade="all, delete-orphan")
@@ -184,7 +195,10 @@ class Batch(Base):
              "students_reached": self.students_reached, "girls_reached": self.girls_reached,
              "cluster": self.cluster or "",
              "submitted_at": iso(self.submitted_at), "submitted_by": self.submitted_by or "",
-             "dashboard_left_out": bool(self.dashboard_left_out)}
+             "dashboard_left_out": bool(self.dashboard_left_out),
+             "approved_at": iso(self.approved_at), "approved_by": self.approved_by or "",
+             "returned_at": iso(self.returned_at), "returned_by": self.returned_by or "",
+             "returned_note": self.returned_note or ""}
         if with_counts:
             # A sheet left out (a page scanned twice, a blank page) is in no count.
             sheets = [s for s in self.sheets if not s.left_out]
@@ -236,6 +250,9 @@ class Sheet(Base):
     # An admin marks the top students of a district for the dashboard.
     top5: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     top1: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    # The fellow said this student and another of the same name and grade in the session are two
+    # students: holds that name and grade (see dup_key in ignite.py), so a later change of either asks again.
+    dup_ok: Mapped[Optional[str]] = mapped_column(Unicode(300), nullable=True)
     batch: Mapped[Batch] = relationship(back_populates="sheets")
 
     @property
@@ -442,6 +459,20 @@ class IgniteOldImport(Base):
     imported_by: Mapped[str] = mapped_column(String(320), default="")
     file_name: Mapped[str] = mapped_column(Unicode(255), default="")
     summary_json: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class IgniteReach(Base):
+    """The students reached in one block, as an admin types it on the Data page (the call on 1 December:
+    a box for the total reached; the students assessed are counted from the papers). place is the block's
+    key, district and block compared the way the Data page compares them."""
+    __tablename__ = "ignite_reach"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    place: Mapped[str] = mapped_column(Unicode(400), unique=True)
+    district: Mapped[str] = mapped_column(Unicode(200), default="")
+    block: Mapped[str] = mapped_column(Unicode(200), default="")
+    students_reached: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    updated_by: Mapped[str] = mapped_column(String(320), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 def make_session_factory(database_url: str):

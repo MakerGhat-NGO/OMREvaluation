@@ -63,6 +63,9 @@ export interface Test { id: string; name: string; question_count: number; option
   hands_on_pass?: number | null;
   /** IGNITE: this test's sheets have no roll number, so a blank one is not a reason to check a sheet. */
   roll_optional?: boolean;
+  /** IGNITE: the grade a new session with this key takes as its own ('' for none). A student of another
+   *  class gets their own grade on their sheet. */
+  grade?: string;
 }
 /** A state (Maharashtra, say) that batches are filed under. Teachers add states as they need them. */
 export interface State { id: string; name: string; created_by: string; created_at: string; }
@@ -91,6 +94,10 @@ export interface Batch {
   /** The cluster the session was in, when there is one. */
   cluster?: string;
   submitted_at?: string | null; submitted_by?: string;
+  /** The admin's check after Submit: approved is the final submit. */
+  approved_at?: string | null; approved_by?: string;
+  /** The admin sent it back to the teacher, with a note; cleared by the next Submit. */
+  returned_at?: string | null; returned_by?: string; returned_note?: string;
   left_out_count?: number; hands_on_count?: number;
   /** The most an activity score can be on this batch's answer key; null when it takes none. */
   hands_on_max?: number | null;
@@ -129,6 +136,9 @@ export interface Sheet {
   /** The school and grade of this student as the master sheet has them: the one typed for the
    *  student, else the session's. '' when there is none yet. */
   school?: string; grade?: string;
+  /** The other papers of the session that may be this student twice (same name and grade). Sent with
+   *  the list of a batch's sheets only. */
+  duplicate_of?: string[];
 }
 /** The districts, blocks, schools and grades typed on earlier batches, to suggest while typing. */
 export interface Places {
