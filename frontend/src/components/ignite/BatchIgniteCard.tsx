@@ -119,7 +119,10 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
 
   const openForm = () => {
     setError('');
-    setForm(detailsOf(batch));
+    // A session is one school. A test session made before that with several schools starts with the box
+    // empty, so its one school is picked (the note under it names the schools it had).
+    const details = detailsOf(batch);
+    setForm(details.schools.length > 1 ? { ...details, schools: [] } : details);
     setReached(batch.students_reached == null ? '' : String(batch.students_reached));
     setGirls(batch.girls_reached == null ? '' : String(batch.girls_reached));
   };
@@ -161,11 +164,17 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
       {label}
     </button>
   );
+  const savedSchools = batch.schools ?? (batch.school ? [batch.school] : []);
   const placeForm = form && (
     <>
       <DetailFields value={form} onChange={patch => setForm(f => (f ? { ...f, ...patch } : f))} places={places}
-        stateId={batch.state_id || ''} disabled={busy !== ''} oneColumn
-        oneSchool={(batch.schools ?? (batch.school ? [batch.school] : [])).length <= 1} />
+        stateId={batch.state_id || ''} disabled={busy !== ''} oneColumn oneSchool />
+      {savedSchools.length > 1 && (
+        <Notice tone="warn" title={`This session has ${savedSchools.length} schools`}>
+          It was made before one session became one school: {schoolsText(savedSchools)}. Type or pick the one school
+          of this session above. Every student then takes that school.
+        </Notice>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="field min-w-0">
           <span>

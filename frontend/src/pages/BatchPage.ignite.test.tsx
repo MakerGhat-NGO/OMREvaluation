@@ -449,15 +449,20 @@ test('a session of one school shows its school in one box to correct, not a list
   expect(screen.queryByRole('heading', { name: /Fill in each student/ })).toBeNull();
 });
 
-test('an older session with students from many schools keeps the list of its schools', async () => {
+test('an older test session with two schools is given its one school in the same box', async () => {
   batch = { ...batch, review_count: 0, schools: ['ZPPS One', 'ZPPS Two'], school: '' };
   sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4, school: 'ZPPS One' }),
     sheet('s2', 'RAVI KALE', { hands_on_score: 3, school: 'ZPPS Two' })];
   renderPage();
   await screen.findByRole('heading', { name: 'What is left to do' });
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-  expect(screen.getByRole('combobox', { name: /Schools at this session/ })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Take off ZPPS Two' })).toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: /Schools at this session/ })).toBeNull();
+  expect(screen.getByText('This session has 2 schools')).toBeInTheDocument();
+  const school = screen.getByRole('combobox', { name: /^School/ });
+  expect(school).toHaveValue('');
+  fireEvent.change(school, { target: { value: 'ZPPS One' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/batches/b1', expect.objectContaining({ schools: ['ZPPS One'] })));
 });
 
 test('clearing the grade of the session asks for the grade of each student at once', async () => {
