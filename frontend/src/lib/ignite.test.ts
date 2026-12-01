@@ -164,12 +164,12 @@ test('Submit waits for every activity score, and for the students who came on ev
   const two = [sheet({ hands_on_score: 4 }), sheet({ id: 'c', hands_on_score: null })];
   expect(submitBlocker(batch({ students_reached: 40 }), two, 5)).toBe('1 paper has no activity score yet. Type it first.');
   const scored = [sheet({ hands_on_score: 4 }), sheet({ id: 'c', hands_on_score: 0 })];
-  expect(submitBlocker(batch({ students_reached: null }), scored, 5)).toBe('Type how many students came first.');
+  expect(submitBlocker(batch({ students_reached: null }), scored, 5)).toBe('Type the total students at the session first.');
   expect(submitBlocker(batch({ students_reached: 1 }), scored, 5)).toBe(
-    'The students who came (1) cannot be fewer than the papers (2).');
+    'The total students at the session (1) cannot be fewer than the papers (2).');
   expect(submitBlocker(batch({ students_reached: 2 }), scored, 5)).toBe('');
   // A key with no activity score still asks for the students who came (the call on 1 December).
-  expect(submitBlocker(batch({ students_reached: null }), [sheet({ hands_on_score: null })])).toBe('Type how many students came first.');
+  expect(submitBlocker(batch({ students_reached: null }), [sheet({ hands_on_score: null })])).toBe('Type the total students at the session first.');
 });
 
 test('each paper needs a school, a grade and, when the key uses them, a roll number; a gender is optional', () => {
@@ -224,19 +224,25 @@ test('Submit waits for the roll numbers, each student once, the school and the g
   expect(submitBlocker(batch({ grade: '' }), [sheet({ grade: '6' })])).toBe('');
 });
 
-test('Submit waits for the girls among the students who came, not more than the students', () => {
-  const scored = [sheet({ hands_on_score: 4 }), sheet({ id: 'c', hands_on_score: 0 })];
-  expect(batchSteps(batch({ students_reached: 40, girls_reached: null }), scored, 5).girls).toBe('missing');
-  expect(batchSteps(batch({ students_reached: 40, girls_reached: 41 }), scored, 5).girls).toBe('more');
-  expect(batchSteps(batch({ students_reached: 40, girls_reached: 40 }), scored, 5).girls).toBe('');
+test('the girls who completed the assessment: counted when every paper has a gender, else typed', () => {
+  // No gender on the papers: the teacher types the girls, not more than the papers.
+  const scored = [sheet({ hands_on_score: 4, fields: {} }), sheet({ id: 'c', hands_on_score: 0, fields: {} })];
+  expect(batchSteps(batch({ students_reached: 40, girls_reached: null }), scored, 5)).toMatchObject({ girls: 'missing', girlsCounted: null });
+  expect(batchSteps(batch({ students_reached: 40, girls_reached: 3 }), scored, 5).girls).toBe('more');
+  expect(batchSteps(batch({ students_reached: 40, girls_reached: 2 }), scored, 5).girls).toBe('');
   expect(batchSteps(batch({ students_reached: 40, girls_reached: null }), scored, null).girls).toBe('missing');   // asked of every session
   expect(submitBlocker(batch({ students_reached: 40, girls_reached: null }), scored, 5))
-    .toBe('Type how many of those students were girls first.');
-  expect(submitBlocker(batch({ students_reached: 40, girls_reached: 41 }), scored, 5))
-    .toBe('The girls (41) cannot be more than the students who came (40).');
+    .toBe('Type how many girls completed the assessment first, or mark the gender on each sheet.');
+  expect(submitBlocker(batch({ students_reached: 40, girls_reached: 3 }), scored, 5))
+    .toBe('The girls who completed the assessment (3) cannot be more than the papers (2).');
   // The students come first: fewer than the papers is said before the girls.
   expect(submitBlocker(batch({ students_reached: 1, girls_reached: null }), scored, 5)).toMatch(/cannot be fewer than the papers/);
-  expect(submitBlocker(batch({ students_reached: 40, girls_reached: 18 }), scored, 5)).toBe('');
+  expect(submitBlocker(batch({ students_reached: 40, girls_reached: 1 }), scored, 5)).toBe('');
+  // A gender on every paper (a left out one does not count): counted, whatever was typed.
+  const marked = [sheet({ fields: { gender: 'female' } }), sheet({ id: 'm', fields: { gender: 'Male' } }),
+    sheet({ id: 'o', fields: {}, left_out: true })];
+  expect(batchSteps(batch({ girls_reached: null }), marked)).toMatchObject({ girls: '', girlsCounted: 1 });
+  expect(submitBlocker(batch({ girls_reached: 9 }), marked)).toBe('');
 });
 
 test('the cluster is part of the details of a batch', () => {

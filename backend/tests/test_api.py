@@ -455,7 +455,9 @@ def test_batch_list_counts_sheets_without_a_query_per_batch(client, app):
     batches, many = list_batches()
     assert len(batches) == 8
     assert len(many) == len(few)
-    assert not any(col in s for s in many for col in ("answers_json", "fields_json", "error_reason", "review_reason"))
+    # The short details (name, roll number, gender) are read, in the same query, to count the girls when every
+    # paper has a gender; the answers and the long reasons are not.
+    assert not any(col in s for s in many for col in ("answers_json", "error_reason", "review_reason"))
     for b in batches:
         assert (b["sheet_count"], b["read_count"], b["review_count"], b["error_count"]) == (3, 2, 1, 1)
         assert (b["test_name"], b["average_score"], b["max_score"]) == ("Endline Oct", 42.5, 50)

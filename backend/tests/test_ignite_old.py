@@ -355,9 +355,10 @@ def test_the_filter_boxes_offer_the_old_places_schools_and_fellows(client, data)
     assert [b["block"] for b in options["blocks"]] == ["Deola", "Dindori", "Nandgaon", "Yeola"]
     assert "ZP Extra" in options["schools"] and "जि.प. शाळा रामनगर" in options["schools"]
     # A fellow with an account is one choice, by email, however the sheet spells their name; one without is by name.
-    assert options["fellows"] == [{"email": "admin@example.org", "name": "Admin"},
-                                  {"email": "Rohan Gaikwad", "name": "Rohan Gaikwad"},
-                                  {"email": "teacher@example.org", "name": "Teacher"}]
+    # With how many students each one assessed.
+    assert options["fellows"] == [{"email": "admin@example.org", "name": "Admin", "students": 4},
+                                  {"email": "Rohan Gaikwad", "name": "Rohan Gaikwad", "students": 6},
+                                  {"email": "teacher@example.org", "name": "Teacher", "students": 5}]
     assert students(client, "?fellow=Rohan%20Gaikwad")["total"] == 6
     assert students(client, "?fellow=rohan%20%20gaikwad")["total"] == 6
     assert students(client, "?fellow=teacher@example.org")["total"] == 5      # four old students and the app's Yeola session

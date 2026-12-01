@@ -126,6 +126,8 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
     setReached(batch.students_reached == null ? '' : String(batch.students_reached));
     setGirls(batch.girls_reached == null ? '' : String(batch.girls_reached));
   };
+  // The girls among the papers when every paper has a gender: then they are counted, not typed.
+  const girlsCounted = batchSteps(batch, sheets).girlsCounted;
   const saveForm = async () => {
     if (!form) return;
     const body: Record<string, unknown> = { ...form };
@@ -135,13 +137,15 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
       return;
     }
     body.students_reached = typed === '' ? null : Number(typed);
-    // The girls among them (the master sheet's "Total Number of Girls who came for the assessment").
-    const typedGirls = girls.trim();
-    if (typedGirls !== '' && !/^\d+$/.test(typedGirls)) {
-      setError('The number of girls must be a whole number.');
-      return;
+    // The girls who completed the assessment: typed only while a paper has no gender; else counted.
+    if (girlsCounted == null) {
+      const typedGirls = girls.trim();
+      if (typedGirls !== '' && !/^\d+$/.test(typedGirls)) {
+        setError('The number of girls must be a whole number.');
+        return;
+      }
+      body.girls_reached = typedGirls === '' ? null : Number(typedGirls);
     }
-    body.girls_reached = typedGirls === '' ? null : Number(typedGirls);
     if (await run('save', () => api.patch<Batch>(`/api/batches/${batch.id}`, body))) setForm(null);
   };
 
@@ -149,9 +153,12 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
   const place = [batch.district, batch.block, schoolsText(detailsOf(batch).schools), batch.grade && `Grade ${batch.grade}`,
     dayText(batch.assessed_on)]
     .filter(Boolean).join(' · ');
-  // The students who came and the girls among them: asked of every session (the call on 1 December).
-  const reachedLine = `Students who came: ${batch.students_reached == null ? 'not typed yet' : batch.students_reached}`;
-  const girlsLine = `Girls among them: ${batch.girls_reached == null ? 'not typed yet' : batch.girls_reached}`;
+  // The total students at the session and the girls who completed the assessment: asked of every session
+  // (the call on 1 December). The girls are counted from the papers when every paper has a gender.
+  const reachedLine = `Total students at the session: ${batch.students_reached == null ? 'not typed yet' : batch.students_reached}`;
+  const girlsLine = girlsCounted != null
+    ? `Girls who completed the assessment: ${girlsCounted} (counted from the gender on each sheet)`
+    : `Girls who completed the assessment: ${batch.girls_reached == null ? 'not typed yet' : batch.girls_reached}`;
   // The hands-on scores: asked for only when the answer key takes one.
   const handsOnMax = kept.length > 0 ? test.hands_on_max ?? null : null;
   const handsOnPass = handsOnMax != null ? test.hands_on_pass ?? null : null;
@@ -178,20 +185,31 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="field min-w-0">
           <span>
-            Students who came{' '}
-            <span className="field-note">(from the attendance: at least the {kept.length} papers)</span>
+            Total students at the session{' '}
+            <span className="field-note">
+              (everyone who came, also those who did not pass the hands-on: at least the {kept.length} papers)
+            </span>
           </span>
           <input className="input" type="text" inputMode="numeric" maxLength={6} autoComplete="off" value={reached}
             placeholder="e.g. 60" disabled={busy !== ''} onChange={e => setReached(e.target.value)} />
         </label>
-        <label className="field min-w-0">
-          <span>
-            Girls among them{' '}
-            <span className="field-note">(not more than the students who came)</span>
-          </span>
-          <input className="input" type="text" inputMode="numeric" maxLength={6} autoComplete="off" value={girls}
-            placeholder="e.g. 28" disabled={busy !== ''} onChange={e => setGirls(e.target.value)} />
-        </label>
+        {girlsCounted != null ? (
+          <div className="field min-w-0">
+            <span>Girls who completed the assessment</span>
+            <p className="m-0 text-[17px] font-semibold text-heading">{girlsCounted}</p>
+            <p className="hint">Counted from the gender on each sheet.</p>
+          </div>
+        ) : (
+          <label className="field min-w-0">
+            <span>
+              Girls who completed the assessment{' '}
+              <span className="field-note">(not more than the {kept.length} papers)</span>
+            </span>
+            <input className="input" type="text" inputMode="numeric" maxLength={6} autoComplete="off" value={girls}
+              placeholder="e.g. 12" disabled={busy !== ''} onChange={e => setGirls(e.target.value)} />
+            <span className="hint">Or mark the gender on each sheet, and it is counted for you.</span>
+          </label>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-primary btn-small" disabled={busy !== ''} onClick={saveForm}>
@@ -299,8 +317,8 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
   // What the place step still asks for: the district and block, the students in the challenge and
   // the girls among them.
   const placeAsks = [...steps.missing.map(m => `the ${m}`),
-    ...(steps.reached === 'missing' ? ['the students who came'] : []),
-    ...(steps.girls === 'missing' ? ['the girls among them'] : [])];
+    ...(steps.reached === 'missing' ? ['the total students at the session'] : []),
+    ...(steps.girls === 'missing' ? ['the girls who completed the assessment'] : [])];
   const placeAsksText = placeAsks.length <= 1 ? placeAsks.join('')
     : `${placeAsks.slice(0, -1).join(', ')} and ${placeAsks[placeAsks.length - 1]}`;
   const placeTodo = placeAsks.length > 0 || steps.reached !== '' || steps.girls !== '';
@@ -395,7 +413,7 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
               )}
               {steps.girls === 'more' && (
                 <p className="hint text-sun-ink">
-                  The girls ({batch.girls_reached}) are more than the students ({batch.students_reached}). Correct the numbers.
+                  The girls ({batch.girls_reached}) are more than the {steps.kept} papers. Correct the number.
                 </p>
               )}
             </>

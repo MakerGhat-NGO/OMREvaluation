@@ -11,8 +11,10 @@ Decided on the call of 1 December 2026. Everything here is behind the IGNITE swi
 4. Every activity score, when the answer key takes one.
 5. State, district, block and school.
 6. A school and a grade for each student.
-7. The students who came (not fewer than the papers) and the girls among them (not more than the
-   students). Asked of every session. Girls % = girls among them / students who came.
+7. The total students at the session (everyone who came, also those who did not pass the hands-on; not
+   fewer than the papers) and the girls who completed the assessment (not more than the papers). Asked of
+   every session. When every paper has a gender, the girls are counted from the papers and not typed.
+   Girls % on the Data page = girls who completed the assessment / papers.
 
 A gender on each paper is optional. The cluster is no longer asked for.
 
@@ -36,7 +38,7 @@ the others on each sheet.
 
 - The admin types the students reached in each block.
 - Students assessed is counted by itself from the papers of submitted sessions (and old-sheet rows).
-- The students who came is the sum of the sessions' counts.
+- The total at the sessions is the sum of the sessions' totals.
 - Routes: `GET` and `PUT /api/ignite/submitted/reach`.
 
 ## Not changed

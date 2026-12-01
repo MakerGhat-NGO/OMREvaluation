@@ -89,11 +89,14 @@ export interface Batch {
   /** With an activity score on the answer key, the students in the hands-on challenge, typed by the
    *  teacher. Without one, the admin's own figure; null means the number of sheets. */
   students_reached?: number | null;
-  /** The girls among the students who came, typed by the teacher; null until it is typed. */
+  /** The girls who completed the assessment (the papers), typed by the teacher; null until it is typed.
+   *  Counted instead (girls_counted) when every paper has a gender. */
   girls_reached?: number | null;
   /** The cluster the session was in, when there is one. */
   cluster?: string;
   submitted_at?: string | null; submitted_by?: string;
+  /** The girls among the papers when every paper has a gender (Male or Female); null when one has none. */
+  girls_counted?: number | null;
   /** The admin's check after Submit: approved is the final submit. */
   approved_at?: string | null; approved_by?: string;
   /** The admin sent it back to the teacher, with a note; cleared by the next Submit. */

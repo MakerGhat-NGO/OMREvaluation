@@ -223,7 +223,11 @@ def sessions_of(rows: List[dict], batches) -> List[dict]:
             "block": first["block"], "cluster": first["cluster"], "schools": b.schools, "grade": b.grade or "",
             "assessed_on": first["assessed_on"], "fellow": first["fellow"], "fellow_email": first["fellow_email"],
             "submitted_at": b.submitted_at.isoformat() if b.submitted_at else None, "submitted_by": b.submitted_by or "",
-            "papers": len(mine), "students_reached": b.students_reached, "girls_reached": b.girls_reached,
+            # The girls who completed the assessment: counted from the papers while each has a gender (a
+            # gender corrected after Submit counts), else as the teacher typed it.
+            "papers": len(mine), "students_reached": b.students_reached,
+            "girls_reached": (sum(1 for r in mine if r["gender"] == "Female") if all(r["gender"] for r in mine)
+                              else b.girls_reached),
             "girls_on_papers": sum(1 for r in mine if r["gender"] == "Female"),
             "boys_on_papers": sum(1 for r in mine if r["gender"] == "Male"),
             "hands_on_count": sum(1 for r in mine if r["hands_on"] is not None),
@@ -240,10 +244,10 @@ def sessions_of(rows: List[dict], batches) -> List[dict]:
 
 def totals_of(rows: List[dict], sessions: List[dict]) -> dict:
     """The strip of numbers over the page: what the filtered sessions and students add up to. Girls %
-    is the master's own: the girls who came over the students who came (Overview column M), for the
-    sessions where the fellow typed both."""
-    both = [s for s in sessions if s["students_reached"] and s["girls_reached"] is not None]
-    came = sum(s["students_reached"] for s in both)
+    (the call on 1 December): the girls who completed the assessment over the papers, for the sessions
+    where the girls are known."""
+    both = [s for s in sessions if s["papers"] and s["girls_reached"] is not None]
+    came = sum(s["papers"] for s in both)
     girls = sum(s["girls_reached"] for s in both)
     return {"sessions": len(sessions), "students": len(rows),
             "came": sum(s["students_reached"] or 0 for s in sessions),

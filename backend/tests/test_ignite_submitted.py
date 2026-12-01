@@ -181,12 +181,12 @@ def test_the_sessions_and_the_strip_of_numbers(client, data):
     # The latest submission first.
     assert [(s["name"], s["papers"]) for s in sessions] == [("Ramnagar 7 again", 1), ("Yeola 6", 1), ("Ramnagar 7", 2)]
     one = sessions[2]
-    assert (one["girls_on_papers"], one["boys_on_papers"], one["students_reached"], one["girls_reached"]) == (1, 1, 30, 12)
+    # Every paper has a gender, so the girls who completed the assessment are counted, whatever was typed.
+    assert (one["girls_on_papers"], one["boys_on_papers"], one["students_reached"], one["girls_reached"]) == (1, 1, 30, 1)
     assert one["changed"] == 2 and one["duplicates"] == 1 and one["missing"] == 0 and one["fellow"] == "Admin"
     assert totals["sessions"] == 3 and totals["students"] == 4 and totals["came"] == 32
-    # Girls %: the girls who came over the students who came (the master's Overview column M), for the
-    # sessions where both were typed.
-    assert totals["girls_percent"] == pytest.approx(14 / 32)   # the other two sessions: 1 girl of 1
+    # Girls % (the call on 1 December): the girls who completed the assessment over the papers.
+    assert totals["girls_percent"] == pytest.approx(3 / 4)
     assert totals["girls_on_papers"] == 3 and totals["boys_on_papers"] == 1 and totals["duplicates"] == 2
     assert options["districts"] == ["Nashik"] and options["grades"] == ["6", "7"]
     assert [b["block"] for b in options["blocks"]] == ["Dindori", "Yeola"]

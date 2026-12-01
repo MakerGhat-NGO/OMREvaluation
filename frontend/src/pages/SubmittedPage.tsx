@@ -49,8 +49,8 @@ function Strip({ totals }: { totals: SubmittedTotals }) {
       <Stat label="Sessions" value={String(totals.sessions)} note={`${totals.waiting} waiting, ${totals.approved} approved`} />
       <Stat label="Students" value={String(totals.students)}
         note={`${totals.girls_on_papers} girls, ${totals.boys_on_papers} boys on the papers${totals.from_old ? `, ${totals.from_old} from the old sheet` : ''}`} />
-      <Stat label="Students who came" value={totals.came ? String(totals.came) : '–'} note="as the fellows typed it" />
-      <Stat label="Girls" value={percentText(totals.girls_percent)} note="of the students who came" />
+      <Stat label="Total at the sessions" value={totals.came ? String(totals.came) : '–'} note="as the fellows typed it" />
+      <Stat label="Girls" value={percentText(totals.girls_percent)} note="of the students who completed the assessment" />
       <Stat label="Average" value={percentText(totals.average_percent)} note="the test alone" />
       <Stat label="Average with activity" value={percentText(totals.average_combined)} note={`${plural(totals.with_activity, 'student')} with an activity score`} />
     </section>
@@ -244,7 +244,7 @@ function ReachTable({ blocks, onSaved }: { blocks: ReachBlock[]; onSaved: () => 
         <caption className="sr-only">The students reached in each block</caption>
         <thead>
           <tr>
-            {['District', 'Block', 'Students reached', 'Came (fellows typed)', 'Assessed (papers)'].map(h => (
+            {['District', 'Block', 'Students reached', 'Total at the sessions', 'Assessed (papers)'].map(h => (
               <th key={h} scope="col" className={TH}>{h}</th>
             ))}
           </tr>

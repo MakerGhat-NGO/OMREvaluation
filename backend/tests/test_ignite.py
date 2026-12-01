@@ -10,7 +10,7 @@ from .conftest import ADMIN, TEACHER, make_app
 from .test_api import make_batch, make_state, make_test, upload
 
 # The students who came and the girls among them: needed by Submit for every session.
-CAME = {"students_reached": 50, "girls_reached": 20}
+CAME = {"students_reached": 50, "girls_reached": 1}
 DETAILS = {"district": "Nashik", "block": "Dindori", "school": "ZP School Chandanpur", "grade": "7",
            "assessed_on": "2026-11-02"}
 
@@ -117,13 +117,13 @@ def test_with_an_activity_score_submit_waits_for_the_scores_and_the_students(cli
     b = make_batch(client, t["id"])
     client.patch(f"/api/batches/{b['id']}", json=DETAILS, headers=ADMIN)
     s = upload(client, b["id"], "filled_sheet.jpg")[0]
-    patch_sheet(client, s, confirm=True)
+    patch_sheet(client, s, confirm=True, fields={"gender": ""})     # no gender: the girls are typed
 
     r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
     assert r.status_code == 400 and r.json["error"] == "1 paper has no activity score yet. Type it first."
     patch_sheet(client, s, hands_on_score=4)
     r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
-    assert r.status_code == 400 and r.json["error"] == "type how many students came first"
+    assert r.status_code == 400 and r.json["error"] == "type the total students at the session first"
 
     # Here the teacher types it, not only an admin; fewer than the papers is refused.
     r = client.patch(f"/api/batches/{b['id']}", json={"students_reached": 0}, headers=teacher)
@@ -133,14 +133,14 @@ def test_with_an_activity_score_submit_waits_for_the_scores_and_the_students(cli
 
     # A second paper arrives after the count was typed: still at least as many as the papers.
     s2 = upload(client, b["id"], "filled_sheet.jpg")[0]
-    patch_sheet(client, s2, confirm=True, hands_on_score=2, fields={"Name": "Second Student"})
+    patch_sheet(client, s2, confirm=True, hands_on_score=2, fields={"Name": "Second Student", "gender": ""})
     assert client.patch(f"/api/batches/{b['id']}", json={"students_reached": 1}, headers=ADMIN).status_code == 400
 
     # The master sheet's "girls who came": typed with the students, and never more than them.
     r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
-    assert r.status_code == 400 and "how many of those students were girls" in r.json["error"]
+    assert r.status_code == 400 and "how many girls completed the assessment" in r.json["error"]
     r = client.patch(f"/api/batches/{b['id']}", json={"girls_reached": 4}, headers=teacher)
-    assert r.status_code == 400 and "cannot be more than the students who came (3)" in r.json["error"]
+    assert r.status_code == 400 and "cannot be more than the total students at the session (3)" in r.json["error"]
     assert client.patch(f"/api/batches/{b['id']}", json={"girls_reached": 2.5}, headers=teacher).status_code == 400
     r = client.patch(f"/api/batches/{b['id']}", json={"girls_reached": 2}, headers=teacher)
     assert r.status_code == 200 and r.json["girls_reached"] == 2
@@ -149,17 +149,42 @@ def test_with_an_activity_score_submit_waits_for_the_scores_and_the_students(cli
 
 
 def test_without_an_activity_score_submit_still_asks_for_the_students_and_the_girls(client):
-    """The call on 1 December: girls % is the girls who came over the students who came, for every session."""
+    """The call on 1 December: every session needs the total students at the session and the girls who
+    completed the assessment (typed here: the paper has no gender)."""
     b = make_batch(client, make_test(client)["id"])
     client.patch(f"/api/batches/{b['id']}", json=DETAILS, headers=ADMIN)
-    patch_sheet(client, upload(client, b["id"], "filled_sheet.jpg")[0], confirm=True)
+    patch_sheet(client, upload(client, b["id"], "filled_sheet.jpg")[0], confirm=True, fields={"gender": ""})
     r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
-    assert r.status_code == 400 and r.json["error"] == "type how many students came first"
+    assert r.status_code == 400 and r.json["error"] == "type the total students at the session first"
     client.patch(f"/api/batches/{b['id']}", json={"students_reached": 30}, headers=ADMIN)
     r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
-    assert r.status_code == 400 and r.json["error"] == "type how many of those students were girls first"
+    assert r.status_code == 400 and r.json["error"] == ("type how many girls completed the assessment first, "
+                                                        "or mark the gender on each sheet")
+    # The girls who completed the assessment: never more than the papers.
     client.patch(f"/api/batches/{b['id']}", json={"girls_reached": 12}, headers=ADMIN)
+    r = client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN)
+    assert r.status_code == 400 and r.json["error"] == ("the girls who completed the assessment (12) cannot be more "
+                                                        "than the papers (1)")
+    client.patch(f"/api/batches/{b['id']}", json={"girls_reached": 1}, headers=ADMIN)
     assert client.post(f"/api/batches/{b['id']}/submit", headers=ADMIN).status_code == 200
+
+
+def test_with_a_gender_on_every_paper_the_girls_are_counted(client):
+    """The call on 1 December: the girls who completed the assessment are counted from the papers when each
+    has a gender; only otherwise does the teacher type the number."""
+    t = make_test(client)
+    b = session(client, t)
+    client.patch(f"/api/batches/{b['id']}", json={"girls_reached": None}, headers=ADMIN)
+    checked_sheet(client, b, gender="Female", Name="Asha Kale")
+    checked_sheet(client, b, gender="Male", Name="Ravi More")
+    third = checked_sheet(client, b, gender="", Name="Uma Jagtap")
+    r = client.get(f"/api/batches/{b['id']}", headers=ADMIN)
+    assert r.json["girls_counted"] is None                      # one paper has no gender: typed instead
+    assert submit_error(client, b).startswith("type how many girls completed the assessment")
+    patch_sheet(client, third, fields={"gender": "female"})
+    assert client.get(f"/api/batches/{b['id']}", headers=ADMIN).json["girls_counted"] == 2
+    assert submit_error(client, b) == 200
+    assert client.get(f"/api/batches/{b['id']}", headers=ADMIN).json["girls_reached"] == 2
 
 
 # ---- correcting a sheet ------------------------------------------------------------------

@@ -126,11 +126,12 @@ export function batchStep(b: Batch): { text: string; tone: string } | null {
   if (!b.district || !b.block) return { text: 'Add district and block', tone: 'tone-check' };
   // Every session: the students who came (the call on 1 December) ...
   if (b.students_reached == null || b.students_reached < b.sheet_count) {
-    return { text: 'Add the students who came', tone: 'tone-check' };
+    return { text: 'Add the total students', tone: 'tone-check' };
   }
-  // ...and the girls among them, not more than the students.
-  if (b.girls_reached == null || (b.students_reached != null && b.girls_reached > b.students_reached)) {
-    return { text: 'Add the girls among them', tone: 'tone-check' };
+  // ...and the girls who completed the assessment (counted when every paper has a gender), not more
+  // than the papers.
+  if (b.girls_counted == null && (b.girls_reached == null || b.girls_reached > (b.sheet_count ?? 0))) {
+    return { text: 'Add the girls', tone: 'tone-check' };
   }
   return { text: 'Ready to submit', tone: 'bg-coral-wash text-brand-dark' };
 }

@@ -14,7 +14,7 @@ from .auth import require_admin, require_user
 from .ignite import (apply_test_ignite, clean_grade, clean_text, default_school, dup_key, duplicates_in, ignite_on,
                      name_as_school, number, school_key, set_details, sheet_dict, student_grade, student_school)
 from .ignite_feed import BLOCK_NAMES, key, place_key
-from .models import Batch, IgniteBlock, IgniteDistrict, Sheet, State, Test, iso
+from .models import Batch, IgniteBlock, IgniteDistrict, Sheet, State, Test, girls_on_papers, iso
 
 # What may be typed for each detail on a sheet.
 FIELD_LIMITS = {"Name": 60, "Roll Number": 20, "Mobile Number": 15}
@@ -73,11 +73,11 @@ def update_batch_details(batch_id):
                 abort(400, "the number of students must be a whole number")
             papers = sum(1 for s in b.sheets if not s.left_out)
             if reached < papers:
-                abort(400, f"the students who came cannot be fewer than the papers ({papers})")
+                abort(400, f"the total students at the session cannot be fewer than the papers ({papers})")
             b.students_reached = int(reached)
     if "girls_reached" in body:
-        # The girls among the students who came: the teacher types it with the students (the master
-        # sheet's "Total Number of Girls who came for the assessment").
+        # The girls who completed the assessment (the papers): typed by the teacher when a paper has no
+        # gender; with a gender on every paper it is counted instead (the call on 1 December).
         if body["girls_reached"] in (None, ""):
             b.girls_reached = None
         else:
@@ -85,8 +85,9 @@ def update_batch_details(batch_id):
             if girls < 0 or girls != int(girls) or girls > 100000:
                 abort(400, "the number of girls must be a whole number")
             b.girls_reached = int(girls)
+    # More papers may still come, so the papers are compared at Submit; the students at the session already.
     if b.girls_reached is not None and b.students_reached is not None and b.girls_reached > b.students_reached:
-        abort(400, f"the girls ({b.girls_reached}) cannot be more than the students who came ({b.students_reached})")
+        abort(400, f"the girls ({b.girls_reached}) cannot be more than the total students at the session ({b.students_reached})")
     db().commit()
     return jsonify(b.to_dict())
 
@@ -331,16 +332,20 @@ def submit_batch(batch_id):
     if no_grade:
         abort(400, _count(no_grade, "paper has", "papers have")
               + " no grade yet. Type the grade of the session, or of each student.")
-    # The students who came and the girls among them, for every session (the call on 1 December: girls %
-    # is the girls who came over the students who came; a gender on each paper is optional).
+    # The total students at the session (everyone who came, also those who did not pass the hands-on) and
+    # the girls who completed the assessment, for every session (the call on 1 December). With a gender on
+    # every paper the girls are counted from the papers; else the teacher types them.
     if b.students_reached is None:
-        abort(400, "type how many students came first")
+        abort(400, "type the total students at the session first")
     if b.students_reached < len(sheets):
-        abort(400, f"the students who came ({b.students_reached}) cannot be fewer than the papers ({len(sheets)})")
+        abort(400, f"the total students at the session ({b.students_reached}) cannot be fewer than the papers ({len(sheets)})")
+    counted = girls_on_papers(sheets)
+    if counted is not None:
+        b.girls_reached = counted
     if b.girls_reached is None:
-        abort(400, "type how many of those students were girls first")
-    if b.girls_reached > b.students_reached:
-        abort(400, f"the girls ({b.girls_reached}) cannot be more than the students who came ({b.students_reached})")
+        abort(400, "type how many girls completed the assessment first, or mark the gender on each sheet")
+    if b.girls_reached > len(sheets):
+        abort(400, f"the girls who completed the assessment ({b.girls_reached}) cannot be more than the papers ({len(sheets)})")
     b.submitted_at, b.submitted_by = now(), g.user.email
     # A Submit after the admin sent the batch back answers that note; the admin approves again.
     b.returned_at = b.returned_by = b.returned_note = None

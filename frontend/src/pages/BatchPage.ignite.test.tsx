@@ -46,7 +46,7 @@ beforeEach(() => {
     created_by: 'asha@example.org', created_at: new Date().toISOString(), finished_at: null, status: 'finished',
     sheet_count: 2, read_count: 2, review_count: 1, error_count: 0, average_score: 4, max_score: 5,
     district: 'Nashik', block: 'Niphad', school: 'Janta Highschool', grade: '7', assessed_on: '2026-11-02',
-    students_reached: 40, girls_reached: 20, submitted_at: null, submitted_by: '', hands_on_count: 2, hands_on_max: 5,
+    students_reached: 40, girls_reached: 1, submitted_at: null, submitted_by: '', hands_on_count: 2, hands_on_max: 5,
   };
   sheets = [
     sheet('s1', 'ASHA PATIL', { hands_on_score: 4 }),
@@ -166,7 +166,7 @@ test('the steps say what is left to do, in order, and what holds Submit back', a
   const titles = screen.getAllByRole('listitem').map(li => li.querySelector('h3')?.textContent).filter(Boolean);
   expect(titles).toEqual([
     'Step 1: Check the flagged sheets', 'Step 2: Type the activity scores',
-    'Step 3: Add the district, the block and the students who came', 'Step 4: Submit to the admin',
+    'Step 3: Add the district, the block and the total students at the session', 'Step 4: Submit to the admin',
   ]);
   expect(screen.getByText('1 left')).toBeInTheDocument();
   expect(screen.getByText('0 of 2')).toBeInTheDocument();
@@ -239,13 +239,15 @@ test('the results list says where each batch stands', () => {
   expect(batchStep({ ...batch, review_count: 0, error_count: 0 })?.text).toBe('Ready to submit');
   expect(batchStep({ ...batch, review_count: 0, error_count: 0, hands_on_count: 1 })?.text).toBe('1 activity score to type');
   expect(batchStep({ ...batch, review_count: 0, error_count: 0, students_reached: null })?.text)
-    .toBe('Add the students who came');
+    .toBe('Add the total students');
   // The girls among them come after the students, and are not more than they are.
-  expect(batchStep({ ...batch, review_count: 0, error_count: 0, girls_reached: null })?.text).toBe('Add the girls among them');
-  expect(batchStep({ ...batch, review_count: 0, error_count: 0, girls_reached: 41 })?.text).toBe('Add the girls among them');
+  expect(batchStep({ ...batch, review_count: 0, error_count: 0, girls_reached: null })?.text).toBe('Add the girls');
+  expect(batchStep({ ...batch, review_count: 0, error_count: 0, girls_reached: 41 })?.text).toBe('Add the girls');   // more than the papers
+  // With a gender on every paper the girls are counted: nothing to add.
+  expect(batchStep({ ...batch, review_count: 0, error_count: 0, girls_reached: null, girls_counted: 1 })?.text).toBe('Ready to submit');
   // Asked of every session, with an activity score on the key or not (the call on 1 December).
   expect(batchStep({ ...batch, review_count: 0, error_count: 0, hands_on_max: null, hands_on_count: 0, students_reached: null })
-    ?.text).toBe('Add the students who came');
+    ?.text).toBe('Add the total students');
   // After Submit the admin approves it (the final submit) or sends it back with a note.
   expect(batchStep({ ...batch, submitted_at: '2026-11-03T05:30:00Z' })?.text).toBe('Waiting for approval');
   expect(batchStep({ ...batch, submitted_at: '2026-11-03T05:30:00Z', approved_at: '2026-11-04T05:30:00Z' })?.text)
@@ -275,16 +277,16 @@ test('a sheet left out is in no count and blocks nothing', async () => {
   expect(screen.getByText('Left out of the results')).toBeInTheDocument();
 });
 
-test('the teacher types the students who came, never fewer than the papers', async () => {
+test('the teacher types the total students at the session, never fewer than the papers', async () => {
   batch = { ...batch, students_reached: null, review_count: 0 };
   sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4 }), sheet('s2', 'RAVI KALE', { hands_on_score: 2 })];
   renderPage();
-  await screen.findByRole('heading', { name: 'Step 3: Add the students who came' });
-  expect(screen.getByText('Students who came: not typed yet')).toBeInTheDocument();
+  await screen.findByRole('heading', { name: 'Step 3: Add the total students at the session' });
+  expect(screen.getByText('Total students at the session: not typed yet')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeDisabled();
 
   fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-  fireEvent.change(screen.getByLabelText(/Students who came/), { target: { value: '1' } });
+  fireEvent.change(screen.getByLabelText(/Total students at the session/), { target: { value: '1' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/batches/b1', expect.objectContaining({ students_reached: 1 })));
   // The fake server took it; the card says it is fewer than the papers and Submit stays shut.
@@ -292,38 +294,55 @@ test('the teacher types the students who came, never fewer than the papers', asy
   expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeDisabled();
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-  fireEvent.change(screen.getByLabelText(/Students who came/), { target: { value: '60' } });
+  fireEvent.change(screen.getByLabelText(/Total students at the session/), { target: { value: '60' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeEnabled());
-  expect(screen.getByText('Students who came: 60')).toBeInTheDocument();
+  expect(screen.getByText('Total students at the session: 60')).toBeInTheDocument();
 });
 
-test('the teacher types the girls among the students, never more than the students', async () => {
+test('with a paper of no gender, the teacher types the girls who completed the assessment, never more than the papers', async () => {
   batch = { ...batch, girls_reached: null, review_count: 0 };
-  sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4 }), sheet('s2', 'RAVI KALE', { hands_on_score: 2 })];
+  const noGender = { Name: 'ASHA PATIL', 'Roll Number': '7', 'Mobile Number': '', gender: '' };
+  sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4, fields: noGender }), sheet('s2', 'RAVI KALE', { hands_on_score: 2 })];
   renderPage();
-  await screen.findByRole('heading', { name: 'Step 3: Add the girls among them' });
-  expect(screen.getByText('Girls among them: not typed yet')).toBeInTheDocument();
+  await screen.findByRole('heading', { name: 'Step 3: Add the girls who completed the assessment' });
+  expect(screen.getByText('Girls who completed the assessment: not typed yet')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeDisabled();
 
   fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-  fireEvent.change(screen.getByLabelText(/Girls among them/), { target: { value: 'many' } });
+  fireEvent.change(screen.getByLabelText(/Girls who completed the assessment/), { target: { value: 'many' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('The number of girls must be a whole number.')).toBeInTheDocument();
   expect(api.patch).not.toHaveBeenCalled();
 
-  fireEvent.change(screen.getByLabelText(/Girls among them/), { target: { value: '41' } });
+  fireEvent.change(screen.getByLabelText(/Girls who completed the assessment/), { target: { value: '3' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/batches/b1', expect.objectContaining({ girls_reached: 41 })));
-  // The fake server took it (the real one refuses it): the card says so and Submit stays shut.
-  expect(await screen.findByText(/The girls \(41\) are more than the students \(40\)\./)).toBeInTheDocument();
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/batches/b1', expect.objectContaining({ girls_reached: 3 })));
+  // The fake server took it (the real one refuses it at Submit): the card says so and Submit stays shut.
+  expect(await screen.findByText(/The girls \(3\) are more than the 2 papers\./)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeDisabled();
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-  fireEvent.change(screen.getByLabelText(/Girls among them/), { target: { value: '18' } });
+  fireEvent.change(screen.getByLabelText(/Girls who completed the assessment/), { target: { value: '1' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeEnabled());
-  expect(screen.getByText('Girls among them: 18')).toBeInTheDocument();
+  expect(screen.getByText('Girls who completed the assessment: 1')).toBeInTheDocument();
+});
+
+test('with a gender on every paper, the girls are counted and not typed', async () => {
+  batch = { ...batch, girls_reached: null, review_count: 0 };
+  sheets = [sheet('s1', 'ASHA PATIL', { hands_on_score: 4 }),
+    sheet('s2', 'RAVI KALE', { hands_on_score: 2, fields: { Name: 'RAVI KALE', 'Roll Number': '8', gender: 'Male' } })];
+  renderPage();
+  await screen.findByRole('heading', { name: 'What is left to do' });
+  expect(screen.getByText('Girls who completed the assessment: 1 (counted from the gender on each sheet)')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Submit this batch' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(screen.queryByLabelText(/Girls who completed the assessment/)).toBeNull();
+  expect(screen.getByText('Counted from the gender on each sheet.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.patch).toHaveBeenCalled());
+  expect((api.patch as jest.Mock).mock.calls[0][1]).not.toHaveProperty('girls_reached');
 });
 
 test('the cluster is not asked for any more', async () => {

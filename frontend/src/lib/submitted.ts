@@ -65,7 +65,7 @@ export interface SubmittedSession {
 
 export interface SubmittedTotals {
   sessions: number; students: number; came: number;
-  /** Girls who came over students who came, for the sessions where both were typed; null when none. */
+  /** Girls who completed the assessment over the papers, for the sessions where the girls are known; null when none. */
   girls_percent: number | null;
   girls_on_papers: number; boys_on_papers: number; with_activity: number;
   average_percent: number | null; average_combined: number | null;

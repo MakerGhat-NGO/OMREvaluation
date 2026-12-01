@@ -93,7 +93,7 @@ describe('the sessions', () => {
     expect(within(table).getByText('1 duplicate?')).toBeInTheDocument();
     expect(within(table).getByText('1 missing')).toBeInTheDocument();
     expect(within(table).getByText('1 girls, 1 boys')).toBeInTheDocument();
-    expect(screen.getByText('Students who came').nextSibling).toHaveTextContent('30');
+    expect(screen.getByText('Total at the sessions').nextSibling).toHaveTextContent('30');
   });
 
   it('opens the students of one session', async () => {

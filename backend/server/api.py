@@ -231,8 +231,9 @@ def _state_named(name):
 # Batch.to_dict counts each batch's sheets and averages their scores. Load just those columns of the
 # sheets of every batch asked for, in one query (not one query per batch, and not the long text
 # columns), and their answer keys and states in one more each.
+# fields_json: the gender on each paper, so the girls are counted when every paper has one.
 _BATCH_COUNTS = (selectinload(Batch.sheets).load_only(Sheet.status, Sheet.needs_review, Sheet.score, Sheet.left_out,
-                                                      Sheet.hands_on_score),
+                                                      Sheet.hands_on_score, Sheet.fields_json),
                  selectinload(Batch.test), selectinload(Batch.state))
 
 

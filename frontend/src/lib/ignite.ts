@@ -212,9 +212,12 @@ export interface BatchSteps {
   noGrade: number;
   /** Papers that lack a school, a grade or a roll number (what Submit waits for). */
   lacking: number;
-  /** The girls among the students who came: 'missing' (not typed), 'more' (more than the students)
-   *  or '' (fine). Asked for with the students who came. */
+  /** The girls who completed the assessment: 'missing' (not typed), 'more' (more than the papers) or ''
+   *  (fine, or counted from the papers: see girlsCounted). */
   girls: '' | 'missing' | 'more';
+  /** The girls among the papers when every paper has a gender (Male or Female); null when one has none,
+   *  and then the teacher types the number. */
+  girlsCounted: number | null;
 }
 
 /** Is this paper's gender Male or Female? The master sheet has one on every row. */
@@ -247,6 +250,8 @@ export function batchSteps(batch: Batch, sheets: Sheet[], handsOnMax: number | n
   const schools = batch.schools ?? (batch.school ? [batch.school] : []);
   const girls = batch.girls_reached;
   const lacks = kept.map(s => lacksOf(batch, s, rollUsed));
+  const girlsCounted = kept.length > 0 && kept.every(hasGender)
+    ? kept.filter(s => gender(s).toLowerCase() === 'female').length : null;
   return {
     kept: kept.length,
     check: kept.filter(s => s.status === 'ok' && s.needs_review).length,
@@ -262,7 +267,8 @@ export function batchSteps(batch: Batch, sheets: Sheet[], handsOnMax: number | n
     noSchool: lacks.filter(l => l.school).length,
     noGrade: lacks.filter(l => l.grade).length,
     lacking: lacks.filter(l => l.school || l.grade || l.roll).length,
-    girls: girls == null ? 'missing' : reached != null && girls > reached ? 'more' : '',
+    girls: girlsCounted != null ? '' : girls == null ? 'missing' : girls > kept.length ? 'more' : '',
+    girlsCounted,
   };
 }
 
@@ -328,13 +334,13 @@ export function submitBlocker(batch: Batch, sheets: Sheet[], handsOnMax: number 
   if (steps.missing.length) return `Add ${steps.missing.map(m => `the ${m}`).join(' and ')} of this batch first.`;
   if (steps.noSchool) return `${noDetailText(steps.noSchool, 'school')} yet. Pick the school of each student first.`;
   if (steps.noGrade) return `${noDetailText(steps.noGrade, 'grade')} yet. Type the grade of the session, or of each student.`;
-  if (steps.reached === 'missing') return 'Type how many students came first.';
+  if (steps.reached === 'missing') return 'Type the total students at the session first.';
   if (steps.reached === 'fewer') {
-    return `The students who came (${batch.students_reached}) cannot be fewer than the papers (${steps.kept}).`;
+    return `The total students at the session (${batch.students_reached}) cannot be fewer than the papers (${steps.kept}).`;
   }
-  if (steps.girls === 'missing') return 'Type how many of those students were girls first.';
+  if (steps.girls === 'missing') return 'Type how many girls completed the assessment first, or mark the gender on each sheet.';
   if (steps.girls === 'more') {
-    return `The girls (${batch.girls_reached}) cannot be more than the students who came (${batch.students_reached}).`;
+    return `The girls who completed the assessment (${batch.girls_reached}) cannot be more than the papers (${steps.kept}).`;
   }
   return '';
 }

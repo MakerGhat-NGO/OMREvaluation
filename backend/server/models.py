@@ -153,8 +153,8 @@ class Batch(Base):
     grade: Mapped[Optional[str]] = mapped_column(Unicode(50), nullable=True)
     assessed_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     students_reached: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    # The girls among the students who came (the master's "Total Number of Girls who came for the
-    # assessment"), and the cluster the session was in (the master's optional "Cluster (if get)").
+    # The girls who completed the assessment (the papers), typed by the teacher, or counted from the
+    # gender on each paper when every paper has one (the call on 1 December), and the cluster the session was in (the master's optional "Cluster (if get)").
     girls_reached: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     cluster: Mapped[Optional[str]] = mapped_column(Unicode(200), nullable=True)
     submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -208,11 +208,21 @@ class Batch(Base):
             d["review_count"] = sum(1 for s in sheets if s.status == "ok" and s.needs_review)
             d["error_count"] = sum(1 for s in sheets if s.status == "error")
             d["hands_on_count"] = sum(1 for s in sheets if s.hands_on_score is not None)
+            d["girls_counted"] = girls_on_papers(sheets)
             scores = [s.score for s in sheets if s.status == "ok" and s.score is not None]
             d["average_score"] = round(sum(scores) / len(scores), 1) if scores else None
             d["max_score"] = len(self.test.answer_key) * self.test.marks_correct if self.test else None
             d["hands_on_max"] = self.test.hands_on_max if self.test else None
         return d
+
+
+def girls_on_papers(sheets) -> Optional[int]:
+    """The girls among these papers when every one has a gender (Male or Female); None when one has none,
+    so the teacher types the number instead."""
+    genders = [str((s.fields or {}).get("gender") or "").strip().lower() for s in sheets]
+    if not genders or any(gd not in ("male", "female") for gd in genders):
+        return None
+    return genders.count("female")
 
 
 class Sheet(Base):
