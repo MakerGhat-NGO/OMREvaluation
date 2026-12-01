@@ -177,7 +177,7 @@ def test_with_a_gender_on_every_paper_the_girls_are_counted(client):
     client.patch(f"/api/batches/{b['id']}", json={"girls_reached": None}, headers=ADMIN)
     checked_sheet(client, b, gender="Female", Name="Asha Kale")
     checked_sheet(client, b, gender="Male", Name="Ravi More")
-    third = checked_sheet(client, b, gender="", Name="Uma Jagtap")
+    third = checked_sheet(client, b, gender="", Name="Third Student")
     r = client.get(f"/api/batches/{b['id']}", headers=ADMIN)
     assert r.json["girls_counted"] is None                      # one paper has no gender: typed instead
     assert submit_error(client, b).startswith("type how many girls completed the assessment")
