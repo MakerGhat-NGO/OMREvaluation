@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import ActivityTracker from './components/ActivityTracker';
 import AppShell from './components/AppShell';
 import { reasonText, withFullStop } from './components/evaluate/checking';
 import PageSkeleton from './components/skeletons/PageSkeleton';
@@ -9,6 +10,7 @@ import { SkeletonScreen } from './components/ui';
 import { api, ApiError, Me } from './lib/api';
 import { capitalise } from './lib/format';
 import { igniteOn } from './lib/ignite';
+import ActivityPage from './pages/ActivityPage';
 import BatchPage from './pages/BatchPage';
 import BatchesPage from './pages/BatchesPage';
 import EvaluatePage from './pages/EvaluatePage';
@@ -70,6 +72,8 @@ function App() {
   return (
     <BrowserRouter>
       <ToastProvider>
+        {/* Records the pages opened and the buttons pressed for the activity log (admins read it). */}
+        <ActivityTracker />
         <AppShell user={me.user} ignite={igniteOn(me)}>
           <Routes>
             <Route path="/" element={<Navigate to="/evaluate" replace />} />
@@ -79,6 +83,7 @@ function App() {
             <Route path="/batches/:id" element={<BatchPage me={me} />} />
             {me.user.role === 'admin' && <Route path="/users" element={<UsersPage me={me} />} />}
             {me.user.role === 'admin' && igniteOn(me) && <Route path="/data" element={<SubmittedPage />} />}
+            {me.user.role === 'admin' && <Route path="/activity" element={<ActivityPage />} />}
             <Route path="*" element={<Navigate to="/evaluate" replace />} />
           </Routes>
         </AppShell>

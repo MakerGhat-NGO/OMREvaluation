@@ -15,6 +15,15 @@ def _first_existing(*paths):
     return candidates[0]
 
 
+def _whole_number(name, default):
+    """A whole number of 0 or more from the environment. A typo falls back to the default: a setting
+    that only tunes the log should not stop the app from starting."""
+    try:
+        return max(0, int(os.environ.get(name, "").strip() or default))
+    except ValueError:
+        return default
+
+
 class Settings:
     # Database. Default is a SQLite file for laptops and the pilot. On Azure, set DATABASE_URL to the
     # Azure SQL connection URL described in docs/AZURE_SETUP.md.
@@ -50,6 +59,12 @@ class Settings:
     # For trying the button on a laptop without Google: the address of backend/dev/fake_google.py, such as
     # http://localhost:8790. Only a localhost address is used; anything else is ignored.
     GOOGLE_FAKE_URL = os.environ.get("GOOGLE_FAKE_URL", "").strip().rstrip("/")
+
+    # The activity log (docs/ACTIVITY_LOG.md): who did what and when. On from the day it is deployed;
+    # ACTIVITY_LOG_ENABLED=0 (or false, no, off) stops it writing new rows. ACTIVITY_SESSION_MINUTES is how long
+    # someone must be quiet before the next visit is written as a new sign-in.
+    ACTIVITY_LOG_ENABLED = os.environ.get("ACTIVITY_LOG_ENABLED", "").strip().lower() not in ("0", "false", "no", "off")
+    ACTIVITY_SESSION_MINUTES = _whole_number("ACTIVITY_SESSION_MINUTES", 30)
 
 
 settings = Settings()

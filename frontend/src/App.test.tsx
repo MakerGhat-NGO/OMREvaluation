@@ -61,3 +61,60 @@ test('the server’s own sentence starts with a capital and ends with a full sto
   expect(await screen.findByText('The database is starting up or unavailable, please try again in a minute.'))
     .toBeInTheDocument();
 });
+
+// ---- who may open the activity log -------------------------------------------------------------------------------
+// The wiring in App.tsx: the page is for admins only, a teacher who types its address is sent on to Check sheets, and
+// nobody who is waiting for approval is tracked. (The server refuses the page's questions to a teacher as well.)
+
+const personAs = (role: 'admin' | 'teacher', status = 'approved') => ({
+  signed_in: true,
+  user: {
+    id: 'u1', email: `${role}@example.org`, name: role === 'admin' ? 'Test Admin' : 'Test Teacher', role, status, created_at: '',
+    approved_by: null,
+  },
+  sheet: { question_count: 50, field_labels: [] },
+  features: { ignite: true },
+});
+
+/** A server that knows one signed-in person and answers every list with an empty one. */
+function serverFor(me: unknown) {
+  const mock = jest.fn((url: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(url);
+    if (path === '/api/me') return reply(200, JSON.stringify(me));
+    if (path === '/api/activity' && init?.method === 'POST') return reply(200, JSON.stringify({ saved: 0, ignored: 0 }));
+    if (path.startsWith('/api/activity?')) {
+      return reply(200, JSON.stringify({ rows: [], total: 0, counts: {}, types: [], limit: 50, offset: 0 }));
+    }
+    if (path === '/api/places') return reply(200, JSON.stringify({ places: [], grades: [] }));
+    return reply(200, '[]');
+  });
+  global.fetch = mock as unknown as typeof fetch;
+  return mock;
+}
+const asked = (mock: jest.Mock) => mock.mock.calls.map(call => String(call[0]));
+
+test('an admin who opens /activity sees the activity log', async () => {
+  window.history.pushState({}, '', '/activity');
+  const mock = serverFor(personAs('admin'));
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Activity log' })).toBeInTheDocument();
+  await waitFor(() => expect(asked(mock).some(url => url.startsWith('/api/activity?'))).toBe(true));
+});
+
+test.each(['/activity', '/users', '/data'])('a teacher who types %s lands on Check sheets and is shown nothing of the admin pages', async path => {
+  window.history.pushState({}, '', path);
+  const mock = serverFor(personAs('teacher'));
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Check sheets' })).toBeInTheDocument();
+  expect(window.location.pathname).toBe('/evaluate');
+  expect(screen.queryByRole('heading', { name: 'Activity log' })).toBeNull();
+  expect(asked(mock).filter(url => url.startsWith('/api/activity?') || url === '/api/users')).toEqual([]);
+});
+
+test('a person waiting for approval is shown the waiting page, and the activity log is sent nothing', async () => {
+  window.history.pushState({}, '', '/evaluate');
+  const mock = serverFor(personAs('teacher', 'pending'));
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Your account is waiting for approval' })).toBeInTheDocument();
+  expect(asked(mock)).toEqual(['/api/me']);
+});

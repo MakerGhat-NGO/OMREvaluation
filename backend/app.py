@@ -19,7 +19,8 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from omr import Engine                      # noqa: E402
 from server.api import api                  # noqa: E402
-from server import ignite_api, ignite_data_api, ignite_submitted_api  # noqa: E402,F401  (add their routes to the api blueprint)
+from server import activity_api, ignite_api, ignite_data_api, ignite_submitted_api  # noqa: E402,F401  (add their routes to the api blueprint)
+from server.activity import init_activity   # noqa: E402
 from server.auth import load_current_user   # noqa: E402
 from server.config import settings          # noqa: E402
 from server.models import make_session_factory  # noqa: E402
@@ -41,6 +42,7 @@ def create_app(cfg=settings) -> Flask:
     app.extensions["omr_engine"] = Engine(cfg.TEMPLATE_PATH)
     app.extensions["settings"] = cfg
     app.register_blueprint(api)
+    init_activity(app)          # the activity log: one after_request function for the api blueprint
 
     @app.before_request
     def _load_user():

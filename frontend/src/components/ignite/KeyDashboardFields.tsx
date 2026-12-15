@@ -126,7 +126,8 @@ export default function KeyDashboardFields({ value, count, disabled, skillsProbl
               A skill is a group of questions that test the same thing, like “Logical thinking”. Each question belongs to
               one skill. Write the question numbers with commas, like 3, 8-10, 12.
             </p>
-            <ul className="m-0 flex list-none flex-col gap-3 p-0">
+            {/* data-private: the button that takes a skill off has no words but the skill's name, which someone typed. */}
+            <ul className="m-0 flex list-none flex-col gap-3 p-0" data-private>
               {value.rows.map((row, i) => (
                 <li key={i} className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-end">
                   <label className="field min-w-0">

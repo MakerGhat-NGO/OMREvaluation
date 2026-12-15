@@ -11,7 +11,8 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Dict, List, Optional
 
-from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, Unicode, create_engine, event
+from sqlalchemy import (BigInteger, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, Unicode,
+                        UnicodeText, create_engine, event)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, scoped_session, sessionmaker
 
 
@@ -483,6 +484,38 @@ class IgniteReach(Base):
     students_reached: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     updated_by: Mapped[str] = mapped_column(String(320), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+# ---- the activity log ---------------------------------------------------------------------------------
+# One flat row for every sign-in, page opened, button pressed and every upload, approval, edit and delete
+# (docs/ACTIVITY_LOG.md). The columns keep their names and types so the table can be copied into Microsoft
+# Fabric as it is, and a row is never changed after it is written. Empty text is '', not NULL: only
+# status_code and detail may be NULL. There are no foreign keys, so a row stays when the person or the thing
+# it names is deleted. It holds no student's name, roll number, mobile number, answers or score.
+
+class ActivityEvent(Base):
+    __tablename__ = "activity_log"
+    # BIGINT identity on Azure SQL. SQLite counts up only for an INTEGER key, and AUTOINCREMENT (below) keeps
+    # it from giving an old id out again, so the id stays the watermark for copying new rows only.
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    user_email: Mapped[str] = mapped_column(String(320), default="")
+    user_name: Mapped[str] = mapped_column(Unicode(200), default="")
+    user_role: Mapped[str] = mapped_column(String(20), default="")
+    event_type: Mapped[str] = mapped_column(String(40), default="")
+    action: Mapped[str] = mapped_column(String(80), default="")
+    target_type: Mapped[str] = mapped_column(String(40), default="")
+    target_id: Mapped[str] = mapped_column(String(64), default="")
+    route: Mapped[str] = mapped_column(Unicode(400), default="")
+    path: Mapped[str] = mapped_column(Unicode(400), default="")
+    method: Mapped[str] = mapped_column(String(10), default="")
+    status_code: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    label: Mapped[str] = mapped_column(Unicode(200), default="")
+    detail: Mapped[Optional[str]] = mapped_column(UnicodeText, nullable=True)
+    session_id: Mapped[str] = mapped_column(String(64), default="")
+    __table_args__ = (Index("ix_activity_log_occurred_at", "occurred_at"),
+                      Index("ix_activity_log_user_time", "user_email", "occurred_at"),
+                      {"sqlite_autoincrement": True})
 
 
 def make_session_factory(database_url: str):

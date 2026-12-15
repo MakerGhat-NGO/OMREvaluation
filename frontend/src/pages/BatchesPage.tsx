@@ -173,7 +173,8 @@ function Group({ label, batches, me, onOpen }: {
   return (
     <section className="mt-2 flex flex-col gap-4">
       <h2 className="section-label">{label}</h2>
-      <ul className="flex flex-col gap-4">
+      {/* A row's words end with "average 21 of 25", which for a batch of one sheet is that student's mark. */}
+      <ul className="flex flex-col gap-4" data-private>
         {batches.map(b => <li key={b.id}><BatchRow batch={b} me={me} onOpen={onOpen} /></li>)}
       </ul>
     </section>

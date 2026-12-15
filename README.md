@@ -19,6 +19,10 @@ a React page (`frontend`).
    answer. Sheets that need a human look (two bubbles filled, blank name, unreadable scan) are
    listed first, with the checked picture one click away. Download CSV. Past batches are kept.
 4. **Users** (admins): people sign up themselves with email and password; an admin approves them.
+5. **Activity log** (admins): who signed in, which pages they opened, which buttons they pressed,
+   and every upload, approval, edit and delete, each with the person and the time. Never a
+   student's name or answers. Download it as CSV or Excel to copy into Microsoft Fabric. See
+   [docs/ACTIVITY_LOG.md](docs/ACTIVITY_LOG.md).
 
 ## Run it on a laptop
 
@@ -70,6 +74,8 @@ cd backend && pip install -r requirements.dev.txt && python -m pytest
 | `DEV_USER_EMAIL` | unset | Laptop only: act as this user without signing in |
 | `OMR_MAX_UPLOAD_MB` | 25 | Largest single upload |
 | `OMR_TEMPLATE` | `backend/template.json` | Sheet layout. Must match the printed sheet |
+| `ACTIVITY_LOG_ENABLED` | on | `0`, `false`, `no` or `off` stops writing the activity log |
+| `ACTIVITY_SESSION_MINUTES` | 30 | Quiet minutes after which the next visit counts as a new sign-in in the log |
 
 ## The sheet layout
 

@@ -9,6 +9,7 @@ from functools import wraps
 
 from flask import abort, g, request
 
+from .activity import record_event, where_now
 from .models import User, real_name
 
 EMAIL_CLAIMS = ("emails", "email", "preferred_username", "upn",
@@ -48,6 +49,11 @@ def load_current_user(db, settings) -> User | None:
         user = User(email=email, name=name, role="admin" if is_admin else "teacher",
                     status="approved" if is_admin else "pending", approved_by="ADMIN_EMAILS setting" if is_admin else None)
         db.add(user)
+        db.flush()      # gives the account its id, which the signup row names
+        # The same commit saves both, so there is never an account without its signup row. The log is not the
+        # app's to break: a failure while writing the row leaves the account saved (record_event never raises).
+        record_event(db, user=user, event_type="signup", action="new_account", target_type="user", target_id=user.id,
+                     detail={"status": user.status}, commit=False, **where_now())
         db.commit()
         return user
     changed = False

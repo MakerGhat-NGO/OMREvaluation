@@ -396,14 +396,17 @@ export default function SheetViewer({
   if (!screen) {
     // Never taller than the window, so the name, the score and Next stay in view while the middle scrolls.
     return (
-      <section aria-labelledby={headingId}
+      // The student's name, roll number, answers and marks, and the form that corrects them: a click in
+      // here is logged as "(hidden)", not by its words (the Next button says the next student's name).
+      <section aria-labelledby={headingId} data-private
         className="flex max-h-[calc(100vh-7rem)] flex-col overflow-hidden rounded-[20px] border border-line bg-white shadow-[0_4px_6px_-2px_rgba(0,0,0,0.1)]">
         {content}
       </section>
     );
   }
+  // The full screen sheet is in a portal, outside the list's own markup, so it carries its own mark.
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-labelledby={headingId} className="fixed inset-0 z-40 flex flex-col bg-ivory pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
+    <div role="dialog" aria-modal="true" aria-labelledby={headingId} data-private className="fixed inset-0 z-40 flex flex-col bg-ivory pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       {content}
     </div>,
     document.body,

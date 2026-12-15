@@ -20,6 +20,7 @@ export const IconTable = (p: IconProps) => (
 export const IconUsers = (p: IconProps) => (
   <Svg {...p}><circle cx="9" cy="8" r="4" /><path d="M2 20c0-3.9 3.1-7 7-7s7 3.1 7 7" /><path d="M17 11a3 3 0 1 0 0-6" /><path d="M22 20c0-2.8-1.6-5.2-4-6.3" /></Svg>
 );
+export const IconActivity = (p: IconProps) => <Svg {...p}><path d="M3 12h4l3-8 4 16 3-8h4" /></Svg>;
 export const IconChevronRight = (p: IconProps) => <Svg strokeWidth={2.5} {...p}><path d="m9 6 6 6-6 6" /></Svg>;
 export const IconChevronLeft = (p: IconProps) => <Svg strokeWidth={2.5} {...p}><path d="m15 6-6 6 6 6" /></Svg>;
 export const IconChevronDown = (p: IconProps) => <Svg strokeWidth={2.5} {...p}><path d="m6 9 6 6 6-6" /></Svg>;

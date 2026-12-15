@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 from werkzeug.exceptions import HTTPException
 
 from omr import ANY_ONE, key_letters, load_pages
+from .activity import note
 from .auth import require_admin, require_user
 from .ignite import (
     TEST_IGNITE_FIELDS, apply_test_ignite, drive_setup, duplicates_in, ignite_on, is_school_of, same_place, school_of,
@@ -277,6 +278,8 @@ def create_batch():
         if ignite_on() and not existing.submitted_at:
             # School details typed with more sheets for a batch fill in what it did not have yet.
             set_details(existing, body, only_filled=True)
+            if db().is_modified(existing):
+                note(filled=True)           # for the activity log: the batch got details it did not have
             db().commit()
         return jsonify(existing.to_dict()), 200
     b = Batch(test_id=test.id, state_id=state.id if state else None, name=name, created_by=g.user.email)
@@ -383,6 +386,7 @@ def upload_sheet(batch_id):
             if r.layout:
                 storage().put(f"{prefix}/layout.json", json.dumps({"boxes": r.layout}).encode(), "application/json")
         results.append(sheet)
+    note(pages=len(results), bytes=len(data))     # for the activity log: how much was added, never what was on it
     db().commit()
     return jsonify([s.to_dict() for s in results]), 201
 

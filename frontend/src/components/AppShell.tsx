@@ -8,7 +8,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { User } from '../lib/api';
 import { displayName, initialOf } from '../lib/format';
-import { IconChart, IconChevronDown, IconKey, IconSignOut, IconTable, IconUpload, IconUsers } from './Icons';
+import { IconActivity, IconChart, IconChevronDown, IconKey, IconSignOut, IconTable, IconUpload, IconUsers } from './Icons';
 import { Avatar, Logo } from './ui';
 
 export const SIGN_OUT_URL = '/.auth/logout?post_logout_redirect_uri=/';
@@ -24,8 +24,13 @@ export const TABS: Tab[] = [
   { to: '/users', label: 'Users', title: 'Users', Icon: IconUsers, adminOnly: true },
 ];
 
+/** The activity log (admins only) opens from the account menu, not from a tab: an admin already has up to
+ *  five tabs, and the bar is built to keep them on one row. */
+export const ACTIVITY_PATH = '/activity';
+
 /** The page name for the phone bar and the browser tab. */
 function titleFor(pathname: string): string {
+  if (pathname === ACTIVITY_PATH || pathname.startsWith(`${ACTIVITY_PATH}/`)) return 'Activity log';
   const tab = TABS.find(t => pathname === t.to || pathname.startsWith(`${t.to}/`));
   return tab ? tab.title : 'OMR Tool';
 }
@@ -59,7 +64,7 @@ function AccountMenu({ user }: { user: User }) {
   return (
     <div ref={wrap} className="relative order-2 shrink-0">
       <button ref={button} type="button" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(o => !o)}
-        aria-label={`Account: ${name}`}
+        aria-label={`Account: ${name}`} data-track="account_menu"
         className="inline-flex min-h-[48px] items-center gap-2 rounded-full py-1 pl-1 pr-2 font-semibold text-brand hover:bg-coral-wash xl:pr-3">
         <Avatar letter={initialOf(user)} className="h-10 w-10" />
         {/* Name and arrow only from 1280px: below that the tabs need the room to stay on one row
@@ -74,7 +79,18 @@ function AccountMenu({ user }: { user: User }) {
             <p className="m-0 truncate text-[15px] text-muted">{user.email}</p>
             <p className="m-0 mt-1 text-[15px] text-muted">{user.role === 'admin' ? 'Admin' : 'Teacher'}</p>
           </div>
-          <a ref={firstItem} href={SIGN_OUT_URL}
+          {user.role === 'admin' && (
+            <Link ref={firstItem} to={ACTIVITY_PATH} onClick={() => {
+              // The link goes with the menu: the focus is put at the start of the page, not left on nothing.
+              setOpen(false);
+              document.getElementById('main')?.focus();
+            }}
+              className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 font-semibold text-brand no-underline hover:bg-coral-wash">
+              <IconActivity /> Activity log
+            </Link>
+          )}
+          {/* data-track: the activity log records pressing this as a sign-out, and sends it before the page is left. */}
+          <a ref={user.role === 'admin' ? undefined : firstItem} href={SIGN_OUT_URL} data-track="sign_out"
             className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 font-semibold text-brand no-underline hover:bg-coral-wash">
             <IconSignOut /> Sign out
           </a>

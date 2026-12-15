@@ -163,7 +163,8 @@ function StudentsTable({ page, showAnswers }: { page: StudentsPage; showAnswers:
             <th scope="col" className={TH}><span className="sr-only">Sheet</span></th>
           </tr>
         </thead>
-        <tbody>
+        {/* A name, marks and answers in every row: a click on a row's link is logged as "(hidden)". */}
+        <tbody data-private>
           {page.rows.map(row => <StudentRow key={row.sheet_id} row={row} showAnswers={showAnswers} questions={page.questions} />)}
         </tbody>
       </table>

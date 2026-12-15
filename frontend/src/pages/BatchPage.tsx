@@ -477,7 +477,9 @@ function BatchResults({ id, me }: { id: string; me: Me }) {
                   )}
                 </div>
               ) : (
-                <ul aria-label="Students" className="m-0 flex list-none flex-col gap-3 p-0">
+                <ul aria-label="Students" className="m-0 flex list-none flex-col gap-3 p-0"
+                  // Names, roll numbers and marks: a click in the list is logged as "(hidden)", not by its words.
+                  data-private>
                   {visible.map(s => {
                     const kind = rowKind(s);
                     const isOpen = open?.id === s.id;

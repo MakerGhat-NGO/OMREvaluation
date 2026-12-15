@@ -191,7 +191,10 @@ export default function ScansCard({ files, locked, finished, drive }: {
 
       {files.length > 0 && (
         <>
-          <ul ref={list} aria-label="Chosen files" className="flex flex-col gap-2">
+          <ul ref={list} aria-label="Chosen files" className="flex flex-col gap-2"
+            // The remove buttons are named after the file ("Remove <file name>"), and a file name can be a student's:
+            // a click in the list is logged as "(hidden)", not by its words.
+            data-private>
             {files.map((f, index) => (
               <li key={f.key} className="flex min-w-0 items-center gap-3 rounded-xl bg-ivory px-3.5 py-3">
                 <IconFile size={22} className="shrink-0 text-muted" />

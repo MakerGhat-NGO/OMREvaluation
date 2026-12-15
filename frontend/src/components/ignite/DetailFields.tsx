@@ -41,7 +41,8 @@ function SchoolsField({ value, options, disabled, className, onChange }: {
         </button>
       </div>
       {value.length > 0 ? (
-        <ul className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Schools added">
+        // data-private: the buttons that take a school off have no words but its name, which a click must not write down.
+        <ul className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Schools added" data-private>
           {value.map(name => (
             <li key={schoolKey(name)}
               className="inline-flex max-w-full items-center gap-1 rounded-full border border-line bg-white py-1 pl-3.5 pr-1 text-[15px] text-heading">
