@@ -1,9 +1,9 @@
 # One batch, one school
 
-A fellow uses one batch for one school, so a batch name and a school name said the same thing twice. With
-`IGNITE_ENABLED` on, the batch **is** the school: the Check page asks for a school (not a batch name), and the
-lists, the results page and the sheet viewer show the school where they showed the batch name. The live OMR
-pages do not change (IGNITE off shows the names exactly as before).
+A fellow uses one batch for one school, so a batch name and a school name said the same thing twice. The
+batch **is** the school: the Check page asks for a school (not a batch name), and the
+lists, the results page and the sheet viewer show the school where they showed the batch name. IGNITE is always on since
+16 December 2026, so this is how every page shows it.
 
 ## Nothing to move by hand
 
@@ -12,7 +12,6 @@ IGNITE on, a batch with no school typed uses its own name as its school. This is
 is read: **nothing is written to the database** and no script has to be run at go-live.
 
 - A school typed later (on the batch's page, or when Submit asks) wins over the name.
-- Switching IGNITE off shows the names again, as before.
 - A name that says no school gives none: "Batch 1", "Testing", "Dummy 2", "Class 7A", "Test A", "Trial #3".
   For these, Submit still asks for a school. (The test is `_NOT_A_SCHOOL` in `backend/server/ignite.py`;
   "Test School No. 3" or "Grade School" are schools.)
@@ -33,7 +32,7 @@ offered under "Did you mean"; a name not in the list shows a highlighted last ro
 the box, and a highlighted line under it says it is added when checking starts. District and Block keep their
 free typing: a name not in the list gets a highlighted line saying it is new, a name of the list spelt another
 way becomes the list's spelling when the box is left (Devla becomes Deola), and each list shows a name once
-however it was spelt before. With IGNITE off the page keeps its New buttons.
+however it was spelt before.
 
 A new school joins the batch that already holds it when all of these are true:
 
@@ -44,7 +43,6 @@ A new school joins the batch that already holds it when all of these are true:
   one), and an empty district or block never tells two batches apart.
 
 Otherwise a new batch is made. So the same name in another block, or after Submit, starts a new batch.
-With IGNITE off the old rule stays: the same test, state and name (capitals ignored).
 
 ## Why a batch still exists
 

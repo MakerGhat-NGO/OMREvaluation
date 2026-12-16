@@ -1,6 +1,6 @@
 # IGNITE: what Submit waits for, the admin's approval, and reach
 
-Decided on the call of 1 December 2026. Everything here is behind the IGNITE switch (`IGNITE_ENABLED`).
+Decided on the call of 1 December 2026. IGNITE is always on since 16 December 2026 (there is no switch).
 
 ## What Submit waits for (server and screen, in this order)
 

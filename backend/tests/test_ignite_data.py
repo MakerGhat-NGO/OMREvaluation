@@ -15,7 +15,7 @@ SECRETS = ("Secretname", "778899", "9876501234", "Ramnagar", "Hidden High", "Pup
 
 @pytest.fixture()
 def app(tmp_path):
-    return make_app(tmp_path, IGNITE_ENABLED=True)
+    return make_app(tmp_path)
 
 
 def make_programme(client, opening=None):
@@ -69,14 +69,6 @@ def feed_rows(feed, tab="Nashik"):
 
 
 # ---- who may ----------------------------------------------------------------------------------
-
-def test_switched_off_the_new_addresses_are_not_there(tmp_path):
-    client = make_app(tmp_path).test_client()
-    for path in ("/api/ignite/overview", "/api/ignite/feed", "/api/ignite/snapshots", "/api/ignite/preview"):
-        assert client.get(path, headers=ADMIN).status_code == 404
-    assert client.post("/api/ignite/publish", headers=ADMIN).status_code == 404
-    assert client.post("/api/ignite/districts", json={"name": "Nashik"}, headers=ADMIN).status_code == 404
-
 
 def test_only_admins_reach_the_review_and_the_feed_is_open(client):
     client.get("/api/me", headers=TEACHER)

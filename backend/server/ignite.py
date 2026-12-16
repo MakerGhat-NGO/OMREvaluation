@@ -2,8 +2,8 @@
 and when the test was taken, a reading can be corrected (the first reading is kept), a checked
 batch is submitted to the admin, and an answer key says which skill each question tests.
 
-This module holds the parts with no routes in them; the routes are in ignite_api.py. All of it is
-switched off unless IGNITE_ENABLED is set (see config.py)."""
+This module holds the parts with no routes in them; the routes are in ignite_api.py. IGNITE is always
+on: there is no setting to switch it off."""
 from __future__ import annotations
 
 import json
@@ -124,7 +124,8 @@ def set_schools(batch, names: List[str]) -> None:
 
 
 def ignite_on() -> bool:
-    return bool(getattr(current_app.extensions["settings"], "IGNITE_ENABLED", False))
+    """Always true since 16 December 2026, when IGNITE went live for everyone."""
+    return True
 
 
 # A batch name that says nothing about a school: "Batch 1", "Testing", "Dummy 2", "Class 7A". The whole
@@ -136,8 +137,7 @@ _NOT_A_SCHOOL = re.compile(
 
 def name_as_school(name) -> List[str]:
     """IGNITE: a batch is one school's, so a batch with no school typed uses its own name as its school
-    (the fellows named their batches after the school). Nothing is written: a school typed later wins, and
-    with IGNITE off a batch has only the schools typed for it, as before. A name that says no school
+    (the fellows named their batches after the school). Nothing is written: a school typed later wins. A name that says no school
     ("Batch 1") gives none, so Submit still asks for one."""
     if not (has_app_context() and ignite_on()):
         return []

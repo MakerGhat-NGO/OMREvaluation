@@ -14,7 +14,7 @@ BASE = "/api/ignite/submitted"
 
 @pytest.fixture()
 def app(tmp_path):
-    return make_app(tmp_path, IGNITE_ENABLED=True)
+    return make_app(tmp_path)
 
 
 def submit(client, test, state, name, students, headers=ADMIN, **details):
@@ -59,12 +59,6 @@ def students(client, query="", headers=ADMIN):
 
 
 # ---- who may -------------------------------------------------------------------------------------
-
-def test_switched_off_the_addresses_are_not_there(tmp_path):
-    client = make_app(tmp_path).test_client()
-    for path in ("sessions", "students", "students.csv", "students.xlsx"):
-        assert client.get(f"{BASE}/{path}", headers=ADMIN).status_code == 404
-
 
 def test_only_admins_see_the_table(client, teacher):
     for path in ("sessions", "students", "students.csv", "students.xlsx"):

@@ -26,7 +26,7 @@ SECRETS = ("Quillfeather", "RN-90210-ZX", "Plumtree", "98765-43210")   # made up
 
 @pytest.fixture()
 def app(tmp_path):
-    return make_app(tmp_path, IGNITE_ENABLED=True)
+    return make_app(tmp_path)
 
 
 @pytest.fixture()
@@ -855,7 +855,7 @@ def test_who_may_send_events(app, client, teacher):
 
 
 def test_logging_off_nothing_is_written_and_the_page_is_told(tmp_path):
-    app = make_app(tmp_path, ACTIVITY_LOG_ENABLED=False, IGNITE_ENABLED=True)
+    app = make_app(tmp_path, ACTIVITY_LOG_ENABLED=False)
     client = app.test_client()
     one = {"type": "click", "path": "/batches", "label": "Go"}
     assert client.get("/api/me", headers=ADMIN).status_code == 200
@@ -1279,7 +1279,7 @@ def test_a_log_table_that_cannot_be_written_never_changes_what_a_person_gets(app
 
 
 def test_the_kill_switch_stops_every_writer(tmp_path):
-    app = make_app(tmp_path, ACTIVITY_LOG_ENABLED=False, ACTIVITY_SESSION_MINUTES=0, IGNITE_ENABLED=True)
+    app = make_app(tmp_path, ACTIVITY_LOG_ENABLED=False, ACTIVITY_SESSION_MINUTES=0)
     client = app.test_client()
     client.get("/api/me", headers=TEACHER)                            # a new account, and a visit
     client.get("/api/me", headers=ADMIN)

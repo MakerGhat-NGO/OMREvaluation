@@ -4,8 +4,7 @@ Before the app, the team kept every student in one Google Sheet (the "master she
 An admin can load that sheet into the app once. After that the **Data** page shows every student in one
 table: the old ones first, marked **Old sheet**, then the ones the fellows submit from now on.
 
-It is part of the IGNITE additions, so it exists only when `IGNITE_ENABLED` is on. The live OMR pages and
-numbers do not change.
+It is part of the IGNITE additions, which are always on since 16 December 2026.
 
 ## Loading it (admin only)
 

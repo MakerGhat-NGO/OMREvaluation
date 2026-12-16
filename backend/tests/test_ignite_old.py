@@ -28,7 +28,7 @@ EARLY, LATER = "18 Sept to 2 Nov", "Upto 17 Sept"
 
 @pytest.fixture()
 def app(tmp_path):
-    return make_app(tmp_path, IGNITE_ENABLED=True)
+    return make_app(tmp_path)
 
 
 def lrow(source, state, district, block, fellow, school, student, gender, grade, hands, saved, manual, skills=None, cut=None):
@@ -227,12 +227,6 @@ def test_a_file_without_the_students_is_refused():
 
 
 # ---- who may, and what a bad file does -----------------------------------------------------------------
-
-def test_switched_off_the_addresses_are_not_there(tmp_path):
-    client = make_app(tmp_path).test_client()
-    assert load(client).status_code == 404
-    assert client.delete(f"{BASE}/old", headers=ADMIN).status_code == 404
-
 
 def test_only_admins_load_or_remove_the_old_sheet(client, teacher):
     assert client.post(f"{BASE}/old").status_code == 401

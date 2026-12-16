@@ -13,7 +13,7 @@ PLACE = {"district": "Nashik", "block": "Dindori"}
 
 @pytest.fixture()
 def app(tmp_path):
-    return make_app(tmp_path, IGNITE_ENABLED=True)
+    return make_app(tmp_path)
 
 
 @pytest.fixture()
@@ -54,13 +54,6 @@ def test_a_name_that_says_no_school_gives_none(client, base, name):
                                   "Class Act Academy", "mango School", "LOTUS VIEW", "ZP Lotuswadi, Dindori"])
 def test_a_name_with_a_school_in_it_is_a_school(client, base, name):
     assert post(client, base, name).json["schools"] == [name]
-
-
-def test_with_ignite_off_a_name_is_not_a_school(tmp_path):
-    """Nothing changes for a server that has IGNITE off: only the schools typed for a batch count."""
-    client = make_app(tmp_path).test_client()
-    b = post(client, (make_test(client), make_state(client)), "Lotus Primary School").json
-    assert b["schools"] == [] and b["school"] == ""
 
 
 def test_the_name_as_school_reaches_the_sheets_the_data_page_and_the_suggestions(client, base):
@@ -133,13 +126,3 @@ def test_a_submitted_batch_is_not_added_to(client, base):
     # The same school at the same place, after Submit: a batch of its own (one for each time they come).
     late = post(client, base, "Lotus Primary School", district=DETAILS["district"], block=DETAILS["block"])
     assert late.status_code == 201 and late.json["id"] != done["id"] and late.json["submitted_at"] is None
-
-
-def test_with_ignite_off_the_name_alone_still_decides(tmp_path):
-    client = make_app(tmp_path).test_client()
-    base = (make_test(client), make_state(client))
-    first = post(client, base, "Lotus Primary School", **PLACE)
-    assert first.status_code == 201
-    again = post(client, base, "LOTUS PRIMARY SCHOOL", district="Pune", block="Haveli")
-    assert again.status_code == 200 and again.json["id"] == first.json["id"]
-    assert post(client, base, "lotus primary-school").status_code == 201

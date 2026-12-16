@@ -1,5 +1,5 @@
 """The IGNITE routes: school details of a batch, correcting a sheet, Submit, and the skills and
-hands-on settings of an answer key. Every one answers 404 unless IGNITE_ENABLED is set."""
+hands-on settings of an answer key."""
 from __future__ import annotations
 
 import json

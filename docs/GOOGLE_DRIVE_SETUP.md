@@ -4,8 +4,7 @@ On the Check page, a fellow can paste the link of a Google Drive folder (or of o
 downloading the scans and choosing them again. The PDFs, JPGs and PNGs come into the list, and the
 check goes on as it always does.
 
-It is part of the IGNITE additions, so it shows only when `IGNITE_ENABLED` is on **and** a Google client
-id is set (below). Until then nothing on the page changes.
+It shows only when a Google client id is set (below). Until then the Check page has no Drive button.
 
 ## How it works, in short
 
@@ -71,7 +70,7 @@ some groups.
 
 | What the page says | What to do |
 |---|---|
-| The button is not there | `IGNITE_ENABLED` and `GOOGLE_CLIENT_ID` must both be set, then the app restarted. |
+| The button is not there | `GOOGLE_CLIENT_ID` must be set, then the app restarted. |
 | Google shows `Error 400: origin_mismatch` | The address in the browser is not in the client's **Authorized JavaScript origins** (step 5). Add it. |
 | Google shows `Error 403: org_internal` | The person is signing in with an account outside makerghat.org. |
 | "Google Drive is not switched on for this app yet" | Enable the Google Drive API (step 2). |
@@ -94,7 +93,7 @@ In another, start the app pointed at it (the stand-in's address is used only whe
 
 ```powershell
 cd backend
-$env:IGNITE_ENABLED = '1'; $env:GOOGLE_FAKE_URL = 'http://localhost:8790'; $env:DEV_USER_EMAIL = 'you@makerghat.org'
+$env:GOOGLE_FAKE_URL = 'http://localhost:8790'; $env:DEV_USER_EMAIL = 'you@makerghat.org'
 .venv\Scripts\python.exe -m flask --app app run --port 8000
 ```
 
@@ -115,7 +114,7 @@ the two are the same):
 
 ```powershell
 cd backend
-$env:IGNITE_ENABLED = '1'; $env:GOOGLE_CLIENT_ID = '<the Client ID>'; $env:DEV_USER_EMAIL = 'you@makerghat.org'
+$env:GOOGLE_CLIENT_ID = '<the Client ID>'; $env:DEV_USER_EMAIL = 'you@makerghat.org'
 .venv\Scripts\python.exe -m flask --app app run --port 8000
 ```
 

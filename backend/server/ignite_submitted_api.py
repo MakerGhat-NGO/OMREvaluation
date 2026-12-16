@@ -1,5 +1,5 @@
 """The IGNITE admin "Data" page: every submitted batch as a table of students, and the same rows to
-download in the master sheet's columns. Admins only; every route answers 404 unless IGNITE_ENABLED is set.
+download in the master sheet's columns. Admins only.
 The table does not change anything: a correction is made on the batch's own page (an admin can edit a submitted
 batch there) and shows here at once. The one thing an admin does here is load the team's old master sheet
 (the students up to 3 November, see ignite_old.py), which then shows in the table too, before the new ones."""

@@ -47,10 +47,6 @@ class Settings:
     MAX_UPLOAD_BYTES = int(os.environ.get("OMR_MAX_UPLOAD_MB", "25")) * 1024 * 1024
     SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-not-secret")
 
-    # The IGNITE additions: school details on a batch, correcting a reading, Submit, skills and
-    # hands-on scores. Off unless IGNITE_ENABLED is set, so this code can be deployed without
-    # changing what anyone sees; the new columns stay empty until it is turned on.
-    IGNITE_ENABLED = os.environ.get("IGNITE_ENABLED", "").strip().lower() in ("1", "true", "yes", "on")
 
     # IGNITE: "Get from Google Drive" on the Check page. The page signs the person in to Google itself and
     # reads Drive with that person's own access, so the server keeps no Google secret: GOOGLE_CLIENT_ID is

@@ -17,7 +17,7 @@ DETAILS = {"district": "Nashik", "block": "Dindori", "school": "ZP School Chanda
 
 @pytest.fixture()
 def app(tmp_path):
-    return make_app(tmp_path, IGNITE_ENABLED=True)
+    return make_app(tmp_path)
 
 
 @pytest.fixture()
@@ -47,24 +47,6 @@ def upload_unreadable(client, batch_id):
 
 
 # ---- the switch --------------------------------------------------------------------------
-
-def test_switched_off_nothing_new_answers(tmp_path):
-    """Without IGNITE_ENABLED the new routes are not there and a batch takes no school details."""
-    client = make_app(tmp_path).test_client()
-    assert client.get("/api/me", headers=ADMIN).json["features"] == {"ignite": False}
-    t = make_test(client)
-    state = make_state(client)
-    r = client.post("/api/batches", headers=ADMIN,
-                    json={"test_id": t["id"], "state_id": state["id"], "name": "Class 7A", **DETAILS})
-    assert r.status_code == 201 and r.json["district"] == "" and r.json["assessed_on"] is None
-    s = upload(client, r.json["id"], "filled_sheet.jpg")[0]
-    assert client.patch(f"/api/sheets/{s['id']}", json={"confirm": True}, headers=ADMIN).status_code == 404
-    assert client.patch(f"/api/batches/{r.json['id']}", json=DETAILS, headers=ADMIN).status_code == 404
-    assert client.post(f"/api/batches/{r.json['id']}/submit", headers=ADMIN).status_code == 404
-    assert client.post(f"/api/batches/{r.json['id']}/reopen", headers=ADMIN).status_code == 404
-    assert client.put(f"/api/tests/{t['id']}/ignite", json={"hands_on_max": 5}, headers=ADMIN).status_code == 404
-    assert client.get("/api/places", headers=ADMIN).status_code == 404
-
 
 def test_new_routes_need_sign_in(client):
     assert client.patch("/api/sheets/x", json={}).status_code == 401
@@ -404,13 +386,6 @@ def test_the_dashboard_settings_are_saved_with_the_key_itself(client, teacher):
     assert ok.status_code == 200 and ok.json["hands_on_max"] == 7 and ok.json["hands_on_pass"] == 2
 
 
-def test_switched_off_a_key_takes_no_dashboard_settings(tmp_path):
-    client = make_app(tmp_path).test_client()
-    r = client.post("/api/tests", headers=ADMIN, json={"name": "Plain", "question_count": 5, "answer_key": {"q1": "A"},
-                                                       "hands_on_max": 5, "skill_map": {"q1": "Logic"}})
-    assert r.status_code == 201 and r.json["hands_on_max"] is None and r.json["skill_map"] == {}
-
-
 # ---- submit ------------------------------------------------------------------------------
 
 def test_a_batch_is_submitted_only_when_every_sheet_is_settled(client, teacher):
@@ -708,36 +683,33 @@ def features_of(tmp_path, headers=ADMIN, **settings):
     return make_app(tmp_path, **settings).test_client().get("/api/me", headers=headers).json["features"]
 
 
-def test_the_drive_button_needs_ignite_and_a_google_client_id(tmp_path):
+def test_the_drive_button_needs_a_google_client_id(tmp_path):
     # Until Google is set up the page hears nothing about Drive, so nothing changes for anyone.
-    assert features_of(tmp_path, IGNITE_ENABLED=True) == {"ignite": True}
-    assert features_of(tmp_path, IGNITE_ENABLED=True, GOOGLE_CLIENT_ID="   ") == {"ignite": True}
+    assert features_of(tmp_path) == {"ignite": True}
+    assert features_of(tmp_path, GOOGLE_CLIENT_ID="   ") == {"ignite": True}
     # The id is public: the page signs in to Google with it, and reads Drive itself. No secret is kept here.
     on = {"ignite": True, "drive": {"client_id": "123-abc.apps.googleusercontent.com"}}
-    assert features_of(tmp_path, IGNITE_ENABLED=True, GOOGLE_CLIENT_ID=" 123-abc.apps.googleusercontent.com ") == on
+    assert features_of(tmp_path, GOOGLE_CLIENT_ID=" 123-abc.apps.googleusercontent.com ") == on
     # Teachers use the button, not only admins.
-    assert features_of(tmp_path, TEACHER, IGNITE_ENABLED=True, GOOGLE_CLIENT_ID="123-abc.apps.googleusercontent.com") == on
-    # With IGNITE off it is as if Drive did not exist.
-    assert features_of(tmp_path, GOOGLE_CLIENT_ID="123-abc.apps.googleusercontent.com") == {"ignite": False}
+    assert features_of(tmp_path, TEACHER, GOOGLE_CLIENT_ID="123-abc.apps.googleusercontent.com") == on
 
 
 def test_a_stand_in_for_google_is_used_only_when_it_is_on_this_machine(tmp_path):
-    stand_in = features_of(tmp_path, IGNITE_ENABLED=True, GOOGLE_FAKE_URL="http://localhost:8790/")["drive"]
+    stand_in = features_of(tmp_path, GOOGLE_FAKE_URL="http://localhost:8790/")["drive"]
     assert stand_in == {"client_id": "stand-in", "script_url": "http://localhost:8790/gsi/client",
                         "api_url": "http://localhost:8790/drive/v3"}
-    both = features_of(tmp_path, IGNITE_ENABLED=True, GOOGLE_CLIENT_ID="abc", GOOGLE_FAKE_URL="http://127.0.0.1:8790")
+    both = features_of(tmp_path, GOOGLE_CLIENT_ID="abc", GOOGLE_FAKE_URL="http://127.0.0.1:8790")
     assert both["drive"]["client_id"] == "abc" and both["drive"]["script_url"] == "http://127.0.0.1:8790/gsi/client"
     # An address anywhere else would load that site's script into the page: it is ignored.
-    assert features_of(tmp_path, IGNITE_ENABLED=True, GOOGLE_FAKE_URL="https://example.com") == {"ignite": True}
-    elsewhere = features_of(tmp_path, IGNITE_ENABLED=True, GOOGLE_CLIENT_ID="abc", GOOGLE_FAKE_URL="http://localhost.example.com")
+    assert features_of(tmp_path, GOOGLE_FAKE_URL="https://example.com") == {"ignite": True}
+    elsewhere = features_of(tmp_path, GOOGLE_CLIENT_ID="abc", GOOGLE_FAKE_URL="http://localhost.example.com")
     assert elsewhere == {"ignite": True, "drive": {"client_id": "abc"}}
-    assert features_of(tmp_path, GOOGLE_FAKE_URL="http://localhost:8790") == {"ignite": False}
 
 
 def test_a_stand_in_left_on_a_real_server_does_not_switch_drive_on(tmp_path):
     """The page there is at another address than localhost, so the stand-in cannot work: it is left out."""
     def features_at(address, **settings):
-        client = make_app(tmp_path, IGNITE_ENABLED=True, **settings).test_client()
+        client = make_app(tmp_path, **settings).test_client()
         return client.get("/api/me", headers=ADMIN, base_url=address).json["features"]
 
     assert features_at("https://omr.example.org", GOOGLE_FAKE_URL="http://localhost:8790") == {"ignite": True}

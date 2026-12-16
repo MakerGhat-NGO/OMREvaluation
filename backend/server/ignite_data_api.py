@@ -1,8 +1,6 @@
 """The IGNITE admin routes: the programme (districts and blocks), taking over the team's sheet, the
 review of what the dashboard will show, Publish and restore. And the one open address, the feed
-the dashboard reads: it gives the numbers an admin published last, and nothing else.
-
-Every one answers 404 unless IGNITE_ENABLED is set."""
+the dashboard reads: it gives the numbers an admin published last, and nothing else."""
 from __future__ import annotations
 
 import io
