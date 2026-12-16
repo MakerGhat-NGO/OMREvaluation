@@ -111,7 +111,9 @@ def build_rows(batches, names: Dict[str, str], old_rows=()) -> List[dict]:
                 "missing": [what for what, value in (("school", school), ("grade", grade)) if not value],
                 "approved": bool(b.approved_at), "duplicate": 0, "old": False, "source": "", "saved_score": None, "said": {},
                 "_order": ("1", b.assessed_on.isoformat() if b.assessed_on else "9999", key(b.district), key(b.block),
-                           b.created_at.isoformat() if b.created_at else "", b.id, s.source_name, s.page_no),
+                           b.created_at.isoformat() if b.created_at else "", b.id, s.source_name, s.page_no,
+                           s.created_at.isoformat() if s.created_at else "", s.id),
+                # two photos with one file name keep upload order: SQL Server returns rows in no set order
                 "_dup": (school_key(name), school_key(school)) if name else None,
             })
     rows.extend(old_rows)
