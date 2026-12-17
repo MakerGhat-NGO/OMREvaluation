@@ -28,7 +28,7 @@ const PAGE = 100;
 const TH = 'sticky top-0 z-10 whitespace-nowrap border-b border-line bg-ivory px-3 py-2.5 text-left text-[13px] font-semibold uppercase tracking-wide text-muted';
 const TD = 'whitespace-nowrap border-b border-line/60 px-3 py-2 align-top';
 const HEAD = ['Sr No', 'State', 'District', 'Block', 'Cluster', 'Date', 'Fellow', 'School', 'Student', 'Gender', 'Grade',
-  'Activity', 'Score', '%', 'With activity'];
+  'Division', 'Activity', 'Score', '%', 'With activity'];
 
 const all = (label: string): Choice => ({ value: '', label });
 
@@ -110,6 +110,7 @@ function StudentRow({ row, showAnswers, questions }: { row: SubmittedRow; showAn
       </Box>
       <Box row={row} field="gender">{row.gender || <span className="text-muted">–</span>}</Box>
       <Box row={row} field="grade">{row.grade || <span className="text-muted">–</span>}</Box>
+      <Box row={row} field="division">{row.division || <span className="text-muted">–</span>}</Box>
       <Box row={row} field="hands_on">
         {row.hands_on == null ? <span className="text-muted">–</span> : `${fmtScore(row.hands_on)}${row.hands_on_max ? ` / ${fmtScore(row.hands_on_max)}` : ''}`}
       </Box>
@@ -332,7 +333,7 @@ function SessionsTable({ sessions, onStudents, onChanged }: {
               <td className={TD}>{s.district}</td>
               <td className={TD}>{s.block}</td>
               <td className={classNames(TD, 'max-w-[240px] whitespace-normal')} title={s.schools.join(', ')}>{schoolsText(s.schools) || '–'}</td>
-              <td className={TD}>{s.grade || <span className="text-muted">–</span>}</td>
+              <td className={TD}>{s.grade ? `${s.grade}${s.division ? ` ${s.division}` : ''}` : <span className="text-muted">–</span>}</td>
               <td className={TD}>{s.fellow}</td>
               <td className={TD}>{s.papers}</td>
               <td className={TD}>{s.students_reached ?? <span className="text-muted">–</span>}</td>

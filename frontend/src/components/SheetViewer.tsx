@@ -93,7 +93,8 @@ function detailRows(sheet: Sheet, test: Test, batch?: Batch, me?: Me): [string, 
     // The student's own school and grade when the server sends them (a session can have students from
     // many schools and grades), else the batch's.
     ...([['District', batch?.district], ['Block', batch?.block], ['School', schoolText],
-      ['Grade', sheet.grade || batch?.grade], ['Date of the test', dayText(batch?.assessed_on)]]
+      ['Grade', sheet.grade || batch?.grade], ['Division', sheet.division || batch?.division],
+      ['Date of the test', dayText(batch?.assessed_on)]]
       .filter(row => row[1]) as [string, string][]),
     // With IGNITE a batch is one school's and the School row above says it, so the batch's own name is left out.
     ...(igniteOn(me) && batch && schoolsOf(batch).length > 0 ? [] : [['Batch', batch?.name || none] as [string, string]]),

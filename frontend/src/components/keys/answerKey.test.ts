@@ -13,7 +13,7 @@ const stored = (over: Partial<Test> = {}): Test => ({
 describe('starting a draft', () => {
   test('a new key is empty with the usual marks', () => {
     expect(draftFrom(null, 50)).toEqual({
-      name: '', count: 50, options: 'ABCDE', marksRight: '1', marksWrong: '0', marksBlank: '0', answers: {},
+      name: '', count: 50, options: 'ABCDE', marksRight: '1', marksWrong: '0', marksBlank: '0', answers: {}, choice: {},
     });
   });
 
@@ -57,7 +57,7 @@ describe('questions box', () => {
     const d = { ...draftFrom(null, 50), name: ' Baseline ', count: 2, answers: { q1: 'A', q2: 'B', q3: 'C' } };
     expect(payloadOf(d)).toEqual({
       name: 'Baseline', question_count: 2, options: 'ABCDE', marks_correct: 1, marks_incorrect: 0, marks_unmarked: 0,
-      answer_key: { q1: 'A', q2: 'B' },
+      answer_key: { q1: 'A', q2: 'B' }, choice_marks: {},
     });
   });
 });

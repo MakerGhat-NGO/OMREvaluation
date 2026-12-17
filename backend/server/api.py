@@ -12,12 +12,12 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import selectinload
 from werkzeug.exceptions import HTTPException
 
-from omr import ANY_ONE, key_letters, load_pages
+from omr import ANY_ONE, key_letters, load_pages, score_answers
 from .activity import note
 from .auth import require_admin, require_user
 from .ignite import (
     TEST_IGNITE_FIELDS, apply_test_ignite, drive_setup, duplicates_in, ignite_on, is_school_of, same_place, school_of,
-    set_details, sheet_dict, student_grade,
+    set_details, sheet_dict, student_division, student_grade,
 )
 from .models import Batch, Sheet, State, Test, User, real_name
 
@@ -127,6 +127,50 @@ def _key_answer(v: str, options: str) -> str:
     return (ANY_ONE if ANY_ONE in v else "").join(ordered)
 
 
+def _choice_marks(body, qn: int, options: str, key: dict) -> dict:
+    """The questions with marks for each choice ({"q35": {"A": 4, "B": 3, ...}}), checked. A
+    letter left out earns 0. Each such question's answer in `key` becomes its best choice, the first
+    in the order of the sheet when two are worth the same, so the key still has every question."""
+    raw = body.get("choice_marks") or {}
+    if not isinstance(raw, dict):
+        abort(400, "choice_marks must give the marks for each choice of a question")
+    clean = {}
+    for q, marks in raw.items():
+        m = re.fullmatch(r"q(\d+)", str(q))
+        if not m or not 1 <= int(m.group(1)) <= qn:
+            continue   # past the last question of the test (the Questions box went down): dropped
+        if not isinstance(marks, dict) or not marks:
+            abort(400, f"give the marks for each choice of {q}")
+        row = {}
+        for letter, value in marks.items():
+            letter = str(letter).strip().upper()
+            if letter not in options or len(letter) != 1:
+                abort(400, f"the choices of {q} must be among {options}")
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                abort(400, f"the marks for {letter} in {q} must be a number")
+            if value != value or not -100 <= value <= 100:
+                abort(400, f"the marks for {letter} in {q} must be between -100 and 100")
+            row[letter] = value
+        clean[q] = {letter: row.get(letter, 0.0) for letter in options}
+        best = max(clean[q].values())
+        key[q] = next(letter for letter in options if clean[q][letter] == best)
+    return dict(sorted(clean.items(), key=lambda kv: int(kv[0][1:])))
+
+
+def _mark_again(t: Test) -> None:
+    """The sheets of this key in sessions not yet approved, marked again with the key as it is now
+    (the call on 17 December: approved sessions keep their scores)."""
+    batches = (db().query(Batch).options(selectinload(Batch.sheets))
+               .filter(Batch.test_id == t.id, Batch.approved_at.is_(None)).all())
+    key, choice = t.answer_key, t.choice_marks
+    for b in batches:
+        for s in b.sheets:
+            if s.status == "ok":
+                s.score = score_answers(s.answers, key, t.marks_correct, t.marks_incorrect, t.marks_unmarked, choice)
+
+
 def _with_dashboard_settings(t: Test, body) -> None:
     """IGNITE: whoever edits the key, a teacher or an admin, saves its skills, hands-on score and
     roll-number setting together with the key (one Save), so the key and its settings are stored
@@ -156,7 +200,9 @@ def create_test():
              marks_incorrect=float(body.get("marks_incorrect", 0)),
              marks_unmarked=float(body.get("marks_unmarked", 0)),
              created_by=g.user.email)
+    choice = _choice_marks(body, qn, options, key)
     t.answer_key = key
+    t.choice_marks_json = json.dumps(choice) if choice else None
     _with_dashboard_settings(t, body)
     db().add(t)
     db().commit()
@@ -181,7 +227,12 @@ def update_test(test_id):
     t.marks_correct = float(merged.get("marks_correct", 1))
     t.marks_incorrect = float(merged.get("marks_incorrect", 0))
     t.marks_unmarked = float(merged.get("marks_unmarked", 0))
+    before = t.choice_marks
+    choice = _choice_marks(merged, qn, options, key)
     t.answer_key = key
+    t.choice_marks_json = json.dumps(choice) if choice else None
+    if choice != before:
+        _mark_again(t)
     t.archived = bool(merged.get("archived", False))
     _with_dashboard_settings(t, body)
     db().commit()
@@ -358,7 +409,8 @@ def upload_sheet(batch_id):
             continue
         r = engine().evaluate(page, test.answer_key, name=f"{b.id}-{page_no}",
                               marks_correct=test.marks_correct, marks_incorrect=test.marks_incorrect,
-                              marks_unmarked=test.marks_unmarked, roll_optional=bool(test.roll_optional))
+                              marks_unmarked=test.marks_unmarked, roll_optional=bool(test.roll_optional),
+                              choice_marks=test.choice_marks)
         # Reading takes a few seconds, and the first try may have been running all the while: look again.
         if retry and (saved := _saved_sheet(b.id, source_name, page_no)):
             results.append(saved)
@@ -412,7 +464,7 @@ def _ext(filename):
 def list_sheets(batch_id):
     b = db().get(Batch, batch_id) or abort(404)
     sheets = sorted(b.sheets, key=lambda s: (s.source_name, s.page_no))
-    key, skills = b.test.answer_key, b.test.skill_map
+    key, skills = b.test.answer_key, b.test.skills_counted
     out = [sheet_dict(s, key, skills) for s in sheets]
     if ignite_on():
         # The papers that may be the same student twice, each with the others like it.
@@ -459,7 +511,7 @@ def sheet_layout(sheet_id):
 # the app (IGNITE); otherwise they, and Cluster always, are left empty for the team to fill in.
 EXPORT_COLUMNS = ["Sr No", "State", "District", "Block", "Cluster (if get)", "Date of assessment",
                   "Date of data entry", "Fellow/Team Member Name", "School Name", "Student Name",
-                  "Roll number", "Mobile Number", "Gender", "Grade", "Hand-on Activity Score",
+                  "Roll number", "Mobile Number", "Gender", "Grade", "Division", "Hand-on Activity Score",
                   "Assessment Score"]
 # After the questions: what the tool found that a person should know.
 EXPORT_EXTRA = ["Needs a check", "Reason", "Scan file"]
@@ -494,6 +546,7 @@ def _export_rows(b: Batch):
                      person(s.created_by), school_of(s, b),
                      (f.get("Name") or "").strip().title(), (f.get("Roll Number") or "").strip(),
                      (f.get("Mobile Number") or "").strip(), (f.get("gender") or "").strip(), student_grade(s, b),
+                     student_division(s, b),
                      "" if s.hands_on_score is None else s.hands_on_score,
                      "" if s.score is None else s.score]
                     + [a.get(k, "") for k in qlabels]
@@ -556,7 +609,7 @@ def results_xlsx(batch_id):
             ws.cell(row=row_no, column=date_column).number_format = "DD-MM-YYYY"
     widths = {"Sr No": 7, "State": 16, "District": 14, "Block": 14, "Cluster (if get)": 16, "Date of assessment": 18,
               "Date of data entry": 18, "Fellow/Team Member Name": 26, "School Name": 28, "Student Name": 28,
-              "Roll number": 13, "Mobile Number": 15, "Gender": 10, "Grade": 8, "Hand-on Activity Score": 20,
+              "Roll number": 13, "Mobile Number": 15, "Gender": 10, "Grade": 8, "Division": 9, "Hand-on Activity Score": 20,
               "Assessment Score": 17, "Needs a check": 14, "Reason": 44, "Scan file": 32}
     for i, title in enumerate(header, start=1):
         ws.column_dimensions[get_column_letter(i)].width = widths.get(title, 6)

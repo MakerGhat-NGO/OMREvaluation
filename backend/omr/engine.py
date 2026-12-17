@@ -301,21 +301,40 @@ def is_right(marked: str, correct: str) -> bool:
     return sorted(marked) == sorted(letters)
 
 
+def question_marks(marked: str, correct: str, choice: Optional[Dict[str, float]] = None,
+                   marks_correct: float = 1, marks_incorrect: float = 0, marks_unmarked: float = 0) -> float:
+    """The marks one question earns. A question with marks for each choice (a "how sure are you"
+    question: A 4, B 3, C 2, D 1) has no right answer: one bubble earns that choice's marks, and a
+    blank or two bubbles earn 0 (the call on 17 December)."""
+    marked = (marked or "").strip()
+    if choice is not None:
+        return float(choice.get(marked, 0)) if len(marked) == 1 else 0.0
+    if marked == "":
+        return marks_unmarked
+    return marks_correct if is_right(marked, correct) else marks_incorrect
+
+
 def score_answers(answers: Dict[str, str], answer_key: Dict[str, str],
                   marks_correct: float = 1, marks_incorrect: float = 0,
-                  marks_unmarked: float = 0) -> float:
+                  marks_unmarked: float = 0, choice_marks: Optional[Dict[str, Dict[str, float]]] = None) -> float:
     """Marks for each question in the key. Two bubbles filled count as incorrect, unless the key
-    asks for exactly those two (see is_right)."""
+    asks for exactly those two (see is_right). `choice_marks` holds the questions with marks for each
+    choice (see question_marks)."""
+    choice_marks = choice_marks or {}
     total = 0.0
     for q, correct in answer_key.items():
-        marked = (answers.get(q) or "").strip()
-        if marked == "":
-            total += marks_unmarked
-        elif is_right(marked, correct):
-            total += marks_correct
-        else:
-            total += marks_incorrect
+        total += question_marks(answers.get(q) or "", correct, choice_marks.get(q),
+                                marks_correct, marks_incorrect, marks_unmarked)
     return total
+
+
+def most_marks(answer_key: Dict[str, str], marks_correct: float = 1,
+               choice_marks: Optional[Dict[str, Dict[str, float]]] = None) -> float:
+    """The most a student can score: the marks for a right answer on each question, and the best
+    choice's marks on a question with marks for each choice."""
+    choice_marks = choice_marks or {}
+    return float(sum(max(choice_marks[q].values(), default=0) if q in choice_marks else marks_correct
+                     for q in answer_key))
 
 
 class Engine:
@@ -544,10 +563,12 @@ class Engine:
 
     def evaluate(self, page: np.ndarray, answer_key: Dict[str, str], name: str = "sheet",
                  marks_correct: float = 1, marks_incorrect: float = 0, marks_unmarked: float = 0,
-                 roll_optional: bool = False) -> SheetResult:
+                 roll_optional: bool = False,
+                 choice_marks: Optional[Dict[str, Dict[str, float]]] = None) -> SheetResult:
         result = self.read(page, name, questions=answer_key.keys(),
                            several_ok=[q for q, correct in answer_key.items() if needs_all(correct)],
                            roll_optional=roll_optional)
         if result.ok:
-            result.score = score_answers(result.answers, answer_key, marks_correct, marks_incorrect, marks_unmarked)
+            result.score = score_answers(result.answers, answer_key, marks_correct, marks_incorrect, marks_unmarked,
+                                         choice_marks)
         return result

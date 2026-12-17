@@ -66,6 +66,9 @@ export interface Test { id: string; name: string; question_count: number; option
   /** IGNITE: the grade a new session with this key takes as its own ('' for none). A student of another
    *  class gets their own grade on their sheet. */
   grade?: string;
+  /** The questions with marks for each choice instead of one right answer ("how sure are you"),
+   *  { q35: { A: 4, B: 3, C: 2, D: 1, E: 0 } }. The key's answer for such a question is its best choice. */
+  choice_marks?: Record<string, Record<string, number>>;
 }
 /** A state (Maharashtra, say) that batches are filed under. Teachers add states as they need them. */
 export interface State { id: string; name: string; created_by: string; created_at: string; }
@@ -81,7 +84,7 @@ export interface Batch {
   max_score: number | null;
   // IGNITE: where and when the test was taken ('' or null when not typed), and who sent the checked
   // batch on to the admin. A sheet that is left out is in none of the counts above.
-  district?: string; block?: string; school?: string; grade?: string;
+  district?: string; block?: string; school?: string; grade?: string; division?: string;
   /** The schools at this session (most tests are at a central place); school is them joined. */
   schools?: string[];
   /** The day of the assessment as 2026-11-02. */
@@ -138,7 +141,7 @@ export interface Sheet {
   skills?: SkillScore[];
   /** The school and grade of this student as the master sheet has them: the one typed for the
    *  student, else the session's. '' when there is none yet. */
-  school?: string; grade?: string;
+  school?: string; grade?: string; division?: string;
   /** The other papers of the session that may be this student twice (same name and grade). Sent with
    *  the list of a batch's sheets only. */
   duplicate_of?: string[];
@@ -148,6 +151,7 @@ export interface Places {
   /** status: what an admin marked a block of the programme ("Completed", ...); '' for the rest. */
   places: { state_id: string; district: string; block: string; school: string; status?: string }[];
   grades: string[];
+  divisions?: string[];
   /** Other spellings of a block, by the spelling in small letters: { devla: 'Deola' }. */
   block_names?: Record<string, string>;
 }

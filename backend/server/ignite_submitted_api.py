@@ -210,7 +210,7 @@ def submitted_students_xlsx():
                 cell.data_type = "s"
     widths = {"Sr No": 7, "State": 16, "District": 14, "Block": 14, "Cluster (if get)": 16,
               "Date of assessment (if available)": 20, "Fellow Name": 22, "School Name": 28, "Student Name": 28,
-              "Gender": 9, "Grade": 8, "Hand-on Activity Score": 20, "Assessment Score": 17, "Total Score": 11,
+              "Gender": 9, "Grade": 8, "Division": 9, "Hand-on Activity Score": 20, "Assessment Score": 17, "Total Score": 11,
               "Percentage": 12, "Changed after the scan": 24, "Possible duplicate": 17, "Session": 26, "Scan file": 30}
     for i, title in enumerate(header, start=1):
         ws.column_dimensions[get_column_letter(i)].width = widths.get(title, 6 if re.fullmatch(r"q\d+", title) else 18)

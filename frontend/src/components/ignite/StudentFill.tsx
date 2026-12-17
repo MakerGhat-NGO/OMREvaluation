@@ -137,7 +137,7 @@ export function TwinFix({ sheet, others, who, onChanged }: {
     <div role="group" aria-label={`${who} may be on the list twice`}
       className="flex flex-col gap-2 rounded-2xl border border-line bg-sun-wash px-4 py-3">
       <p className="m-0 text-[15px] leading-[22px] text-sun-ink">
-        <span className="font-semibold">On the list twice?</span> Same name and grade as{' '}
+        <span className="font-semibold">On the list twice?</span> Same name, grade and division as{' '}
         {others.length === 1 ? others[0] : `${others.length} other papers`}. Keep one paper.
       </p>
       <span className="flex flex-wrap gap-2">

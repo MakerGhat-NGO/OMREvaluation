@@ -204,7 +204,7 @@ test('a school added here makes a batch named after it, and the school is not as
   expect(await screen.findByRole('heading', { name: 'Finished: 1 sheet checked' })).toBeInTheDocument();
   expect(api.post).toHaveBeenCalledWith('/api/batches', {
     test_id: 't1', state_id: 's1', name: 'ZPPS Kesarwadi', district: 'Nashik', block: 'Malegaon', cluster: '', grade: '',
-    assessed_on: '', schools: ['ZPPS Kesarwadi'],
+    assessed_on: '', schools: ['ZPPS Kesarwadi'], division: '',
   });
 });
 

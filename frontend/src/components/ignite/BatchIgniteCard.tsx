@@ -151,7 +151,7 @@ export default function BatchIgniteCard({ batch, test, sheets, me, onBatch }: {
 
   const kept = keptSheets(sheets);
   const place = [batch.district, batch.block, schoolsText(detailsOf(batch).schools), batch.grade && `Grade ${batch.grade}`,
-    dayText(batch.assessed_on)]
+    batch.division && `Division ${batch.division}`,     dayText(batch.assessed_on)]
     .filter(Boolean).join(' · ');
   // The total students at the session and the girls who completed the assessment: asked of every session
   // (the call on 1 December). The girls are counted from the papers when every paper has a gender.

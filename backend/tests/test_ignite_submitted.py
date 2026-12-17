@@ -197,7 +197,7 @@ def test_the_sessions_and_the_strip_of_numbers(client, data):
 # ---- the download ----------------------------------------------------------------------------------
 
 MASTER = ["Sr No", "State", "District", "Block", "Cluster (if get)", "Date of assessment (if available)", "Fellow Name",
-          "School Name", "Student Name", "Gender", "Grade", "Hand-on Activity Score", "Assessment Score"]
+          "School Name", "Student Name", "Gender", "Grade", "Division", "Hand-on Activity Score", "Assessment Score"]
 
 
 def test_the_csv_has_the_masters_columns(client, data):
@@ -205,12 +205,12 @@ def test_the_csv_has_the_masters_columns(client, data):
     assert r.status_code == 200 and "attachment" in r.headers["Content-Disposition"]
     rows = list(csv.reader(io.StringIO(r.data.decode("utf-8-sig"))))
     header = rows[0]
-    assert header[:13] == MASTER
-    assert header[13:63] == [f"q{i}" for i in range(1, 51)]
+    assert header[:14] == MASTER
+    assert header[14:64] == [f"q{i}" for i in range(1, 51)]
     # The master's Total Score and Percentage, then the skills it has, then what the app adds.
-    assert header[63:65] == ["Total Score", "Percentage"]
-    assert header[65:68] == ["Scientific Reasoning & Application", "Engineering Design & Innovation", "Made Up Skill"]
-    assert header[68:] == ["Percentage with activity", "Changed after the scan", "Possible duplicate", "Session", "Scan file",
+    assert header[64:66] == ["Total Score", "Percentage"]
+    assert header[66:69] == ["Scientific Reasoning & Application", "Engineering Design & Innovation", "Made Up Skill"]
+    assert header[69:] == ["Percentage with activity", "Changed after the scan", "Possible duplicate", "Session", "Scan file",
                            "Where from", "Saved score in the old sheet"]
     assert len(rows) == 5
     row = dict(zip(header, rows[1]))
@@ -239,7 +239,7 @@ def test_the_workbook_keeps_dates_percentages_and_the_header(client, data):
     assert r.status_code == 200 and r.mimetype.endswith("spreadsheetml.sheet")
     ws = load_workbook(io.BytesIO(r.data)).active
     header = [c.value for c in ws[1]]
-    assert header[:13] == MASTER and ws.freeze_panes == "A2" and ws.max_row == 5
+    assert header[:14] == MASTER and ws.freeze_panes == "A2" and ws.max_row == 5
     assert ws["A1"].font.bold
     day = ws.cell(row=2, column=header.index("Date of assessment (if available)") + 1)
     assert isinstance(day.value, datetime) and day.value.date().isoformat() == "2026-11-02"

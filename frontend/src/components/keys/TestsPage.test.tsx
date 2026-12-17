@@ -167,7 +167,8 @@ test('a key that was used says what changing it does to past results', async () 
   renderPage();
   userEvent.click(await screen.findByRole('button', { name: `Edit ${ENDLINE}` }));
   expect(screen.getByText('Used by 2 batches. Sheets already checked keep their marks, but their results will show '
-    + 'right and wrong against the new answers. For a different test, make a new key instead.')).toBeInTheDocument();
+    + 'right and wrong against the new answers. Marks for each choice are different: a change marks the sheets of '
+    + 'sessions not yet approved again. For a different test, make a new key instead.')).toBeInTheDocument();
   // The page's count is complete, so the editor does not ask again.
   expect(calls.some(c => c.url.startsWith('/api/batches?'))).toBe(false);
 });

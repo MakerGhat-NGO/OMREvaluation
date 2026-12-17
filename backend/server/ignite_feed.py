@@ -82,7 +82,7 @@ def band_of(share: float) -> str:
 
 
 def most_marks(test) -> float:
-    return len(test.answer_key) * test.marks_correct
+    return test.most_marks
 
 
 def counted(batch: Batch) -> List[Sheet]:
@@ -227,7 +227,7 @@ def top_sheet(sheet: Sheet, batch: Batch, block_name: str) -> dict:
     gender = (sheet.fields.get("gender") or "").strip().lower()
     return {"gender": {"female": "F", "male": "M"}.get(gender, ""), "block": block_name, "percent": round(share, 4),
             "skills": {r["skill"]: round(r["correct"] / r["total"], 4)
-                       for r in skill_scores(sheet.answers, test.answer_key, test.skill_map) if r["total"]},
+                       for r in skill_scores(sheet.answers, test.answer_key, test.skills_counted) if r["total"]},
             "band": band_of(share), "top5": bool(sheet.top5 or sheet.top1), "top1": bool(sheet.top1)}
 
 

@@ -118,9 +118,14 @@ export default function DetailFields({ value, onChange, places, stateId, disable
         <SuggestBox label="Grade" value={value.grade} options={suggest.grades} maxLength={50}
           placeholder={keyGrade ? `${keyGrade}, from the answer key` : 'e.g. 7'}
           disabled={disabled} onChange={grade => onChange({ grade })} />
-        {/* A test cannot have been taken after today. The calendar opens leftwards: the box is at the card's right edge. */}
-        <DayPicker label="Date of the test" value={value.assessed_on} max={todayInIndia()} disabled={disabled} alignRight
-          onChange={assessed_on => onChange({ assessed_on })} />
+        {/* The division (section) of the class: optional (the call on 17 December). */}
+        <SuggestBox label="Division" note="(optional)" value={value.division} options={suggest.divisions} maxLength={50}
+          placeholder="e.g. A" disabled={disabled} onChange={division => onChange({ division })} />
+        {/* A test cannot have been taken after today. The calendar opens leftwards: the box reaches the card's right edge. */}
+        <div className="col-span-2">
+          <DayPicker label="Date of the test" value={value.assessed_on} max={todayInIndia()} disabled={disabled} alignRight
+            onChange={assessed_on => onChange({ assessed_on })} />
+        </div>
       </div>
       {keyGrade !== undefined && (
         <p className={`hint ${wide || ''}`}>

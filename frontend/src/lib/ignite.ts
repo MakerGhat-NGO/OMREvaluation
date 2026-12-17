@@ -9,19 +9,22 @@ export const igniteOn = (me: Me | undefined | null) => !!me?.features?.ignite;
  *  cluster: the master sheet's optional "Cluster (if get)". */
 export interface BatchDetails {
   district: string; block: string; cluster: string; schools: string[]; grade: string; assessed_on: string;
+  /** The division (section) of the class, "A": optional (the call on 17 December). */
+  division: string;
 }
 
-export const NO_DETAILS: BatchDetails = { district: '', block: '', cluster: '', schools: [], grade: '', assessed_on: '' };
+export const NO_DETAILS: BatchDetails = { district: '', block: '', cluster: '', schools: [], grade: '', assessed_on: '',
+  division: '' };
 
 /** The schools of a batch as the server sends them (a server from before the list sends only school). With
  *  IGNITE on, a batch with no school typed has its own name as its school, so this is rarely empty. */
 export const schoolsOf = (b: Pick<Batch, 'school' | 'schools'>): string[] => b.schools ?? (b.school ? [b.school] : []);
 
 export const detailsOf = (
-  b: Pick<Batch, 'district' | 'block' | 'cluster' | 'school' | 'schools' | 'grade' | 'assessed_on'>,
+  b: Pick<Batch, 'district' | 'block' | 'cluster' | 'school' | 'schools' | 'grade' | 'assessed_on' | 'division'>,
 ): BatchDetails => ({
   district: b.district || '', block: b.block || '', cluster: b.cluster || '', schools: schoolsOf(b),
-  grade: b.grade || '', assessed_on: b.assessed_on || '',
+  grade: b.grade || '', assessed_on: b.assessed_on || '', division: b.division || '',
 });
 
 /** What a batch is called on screen. With IGNITE on a batch is one school's, so the school is its name: the
@@ -72,16 +75,30 @@ export function dayText(day: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? day : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+type Marking = Pick<Test, 'answer_key' | 'marks_correct' | 'marks_incorrect' | 'marks_unmarked' | 'choice_marks'>;
+
+/** The marks one question earns, as the server works them out. A question with marks for each choice
+ *  ("how sure are you": A 4, B 3, C 2, D 1) gives one bubble its choice's marks, and a blank or two bubbles 0. */
+export function questionMarks(marked: string | undefined, q: string, test: Marking): number {
+  const m = (marked || '').trim();
+  const choice = test.choice_marks?.[q];
+  if (choice) return m.length === 1 ? choice[m] ?? 0 : 0;
+  if (m === '') return test.marks_unmarked;
+  return isRight(m, test.answer_key[q]) ? test.marks_correct : test.marks_incorrect;
+}
+
 /** The marks a set of answers gets with this answer key: what the server works out when it saves. */
-export function scoreOf(answers: Record<string, string>, test: Pick<Test, 'answer_key' | 'marks_correct' | 'marks_incorrect' | 'marks_unmarked'>): number {
-  let total = 0;
-  Object.keys(test.answer_key || {}).forEach(q => {
-    const marked = (answers[q] || '').trim();
-    if (marked === '') total += test.marks_unmarked;
-    else if (isRight(marked, test.answer_key[q])) total += test.marks_correct;
-    else total += test.marks_incorrect;
-  });
-  return total;
+export function scoreOf(answers: Record<string, string>, test: Marking): number {
+  return Object.keys(test.answer_key || {}).reduce((total, q) => total + questionMarks(answers[q], q, test), 0);
+}
+
+/** The most one sheet can score with this answer key: the best choice of a question with marks for each choice. */
+export function maxScoreOf(test: Pick<Test, 'answer_key' | 'marks_correct' | 'choice_marks'>): number {
+  return Object.keys(test.answer_key || {}).reduce((total, q) => {
+    const choice = test.choice_marks?.[q];
+    const best = choice ? Object.values(choice) : [];
+    return total + (choice ? (best.length ? Math.max(...best) : 0) : test.marks_correct);
+  }, 0);
 }
 
 /** What the name of a scan says about its school: the team names scans "Name_Grade_School_Block.pdf".
@@ -148,6 +165,7 @@ export function suggestionsFor(places: Places | null, stateId: string, typed: Ba
     blocks: unique(inDistrict.map(p => p.block)),
     schools: unique(inBlock.map(p => p.school)),
     grades: places?.grades || [],
+    divisions: places?.divisions || [],
   };
 }
 
@@ -175,6 +193,7 @@ export const fillBlanks = (own: BatchDetails, typed: BatchDetails): BatchDetails
   ...own,
   district: own.district || typed.district, block: own.block || typed.block, cluster: own.cluster || typed.cluster,
   grade: own.grade || typed.grade, assessed_on: own.assessed_on || typed.assessed_on,
+  division: own.division || typed.division,
 });
 
 /** Sheets that count: the ones not left out. */

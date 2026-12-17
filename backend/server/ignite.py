@@ -19,7 +19,7 @@ from omr import is_right
 
 INDIA = timezone(timedelta(hours=5, minutes=30))
 # The school details of a batch and the most letters each may have. The schools are a list.
-DETAILS = {"district": 200, "block": 200, "grade": 50}
+DETAILS = {"district": 200, "block": 200, "grade": 50, "division": 50}
 MOST_SCHOOLS = 200                  # schools on one batch
 
 
@@ -84,11 +84,23 @@ def student_grade(sheet, batch) -> str:
     return batch.grade or (getattr(test, "grade", None) if test is not None else None) or ""
 
 
+def student_division(sheet, batch) -> str:
+    """The division of one student: the one typed for them, else the session's. "" when none."""
+    if getattr(sheet, "division", None):
+        return sheet.division
+    return (getattr(batch, "division", None) or "") if batch is not None else ""
+
+
 def dup_key(sheet, batch) -> str:
     """What two papers of one session must share to be the same student twice: the name (capitals, spaces
-    and dots do not count) and the grade. The school is the session's. "" when the paper has no name."""
+    and dots do not count), the grade and the division (two divisions are two students). The school is
+    the session's. "" when the paper has no name. With no division the key is as it was before divisions,
+    so a "they are different students" said then still holds."""
     name = school_key((sheet.fields.get("Name") or ""))
-    return f"{name}|{student_grade(sheet, batch)}" if name else ""
+    if not name:
+        return ""
+    division = student_division(sheet, batch)
+    return f"{name}|{student_grade(sheet, batch)}" + (f"|{division}" if division else "")
 
 
 def duplicates_in(batch) -> Dict[str, List[str]]:
@@ -116,6 +128,15 @@ def clean_grade(value) -> str:
     text = clean_text(value, DETAILS["grade"])
     found = _GRADE.match(text)
     return found.group(1) if found else text
+
+
+_DIVISION = re.compile(r"^(?:div(?:ision)?|sec(?:tion)?)\s*[.:-]?\s*", re.I)
+
+
+def clean_division(value) -> str:
+    """A division as one spelling: "a", "Div A", "Division-A" and "Section A" are all "A"."""
+    text = _DIVISION.sub("", clean_text(value, DETAILS["division"])).strip()
+    return text.upper() if len(text) <= 3 else text
 
 
 def set_schools(batch, names: List[str]) -> None:
@@ -275,7 +296,8 @@ def set_details(batch, body: dict, only_filled: bool = False) -> None:
     leaves empty is left as it is: sheets added later to a batch do not wipe what was typed before."""
     for key, limit in DETAILS.items():
         if key in body:
-            value = clean_grade(body[key]) if key == "grade" else clean_text(body[key], limit)
+            value = (clean_grade(body[key]) if key == "grade" else clean_division(body[key]) if key == "division"
+                     else clean_text(body[key], limit))
             if value or not only_filled:
                 setattr(batch, key, value or None)
     # "schools" is the list; "school" alone (from an older screen) is a list of one. With

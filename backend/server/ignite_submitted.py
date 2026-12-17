@@ -10,14 +10,14 @@ import re
 from datetime import date
 from typing import Dict, List, Optional
 
-from omr import is_right
+from omr import is_right, question_marks
 
-from .ignite import clean_grade, school_key, skill_scores, student_grade, student_school
+from .ignite import clean_grade, school_key, skill_scores, student_division, student_grade, student_school
 from .ignite_feed import key, most_marks, percent_of, place_key
 
 # The master sheet's columns up to the assessment score, in its words (the tab "Combined").
 MASTER_HEADER = ["Sr No", "State", "District", "Block", "Cluster (if get)", "Date of assessment (if available)",
-                 "Fellow Name", "School Name", "Student Name", "Gender", "Grade", "Hand-on Activity Score",
+                 "Fellow Name", "School Name", "Student Name", "Gender", "Grade", "Division", "Hand-on Activity Score",
                  "Assessment Score"]
 # After the questions: the master's Total Score (the sum of the marks) and Percentage (that, over the
 # most marks, with no activity score in it), then the skills, then what the app adds.
@@ -30,10 +30,11 @@ EXTRA_HEADER = ["Percentage with activity", "Changed after the scan", "Possible 
 
 # What a person types after the scan, not something the scan read: filling an empty box is not a
 # correction, replacing a value is.
-_TYPED = {"Hands-on score", "School", "Grade"}
+_TYPED = {"Hands-on score", "School", "Grade", "Division"}
 _NOT_VALUES = {"Checked", "Typed in by hand", "First reading put back", "Left out", "Not the same student"}
 FLAGS = ("changed", "duplicate", "missing", "hand", "left_out")
-FIELD_OF = {"Name": "student", "gender": "gender", "Hands-on score": "hands_on", "School": "school", "Grade": "grade"}
+FIELD_OF = {"Name": "student", "gender": "gender", "Hands-on score": "hands_on", "School": "school", "Grade": "grade",
+            "Division": "division"}
 
 
 def scan_label(sheet) -> str:
@@ -75,7 +76,8 @@ def build_rows(batches, names: Dict[str, str], old_rows=()) -> List[dict]:
         most = most_marks(test)
         answer_key = test.answer_key
         labels = sorted(answer_key, key=lambda q: int(q[1:]))
-        skill_map = test.skill_map
+        skill_map = test.skills_counted
+        choice = test.choice_marks
         state = b.state.name if b.state else ""
         for s in b.sheets:
             if s.status != "ok":
@@ -98,11 +100,14 @@ def build_rows(batches, names: Dict[str, str], old_rows=()) -> List[dict]:
                 "assessed_on": b.assessed_on.isoformat() if b.assessed_on else None,
                 "fellow": who, "fellow_email": email,
                 "school": school, "student": name, "gender": gender, "grade": grade,
+                "division": student_division(s, b),
                 "hands_on": s.hands_on_score, "hands_on_max": test.hands_on_max,
                 "score": s.score, "max_score": most, "percent": percent,
                 "combined": percent_of(s, test) if s.score is not None else None,
                 "answers": [(answers.get(q) or "").strip() for q in labels],
-                "marks": [1 if is_right(answers.get(q) or "", answer_key[q]) else 0 for q in labels],
+                # 1 right, 0 wrong; a question with marks for each choice gives the marks it earned.
+                "marks": [question_marks(answers.get(q) or "", answer_key[q], choice[q]) if q in choice
+                          else 1 if is_right(answers.get(q) or "", answer_key[q]) else 0 for q in labels],
                 "skills": skills,
                 "scan": scan_label(s),
                 "left_out": bool(s.left_out), "by_hand": bool(s.entered_by_hand), "checked": bool(s.confirmed_by),
@@ -134,7 +139,9 @@ def mark_duplicates(rows: List[dict]) -> None:
     for group in groups.values():
         for r in group:
             r["duplicate"] = sum(1 for other in group if other is not r
-                                 and (not r["grade"] or not other["grade"] or r["grade"] == other["grade"]))
+                                 and (not r["grade"] or not other["grade"] or r["grade"] == other["grade"])
+                                 and (not r.get("division") or not other.get("division")
+                                      or r["division"] == other["division"]))
 
 
 def _day(value: Optional[str]) -> Optional[str]:
@@ -223,6 +230,7 @@ def sessions_of(rows: List[dict], batches) -> List[dict]:
         out.append({
             "id": b.id, "name": b.name, "test": first["test"], "state": first["state"], "district": first["district"],
             "block": first["block"], "cluster": first["cluster"], "schools": b.schools, "grade": b.grade or "",
+            "division": b.division or "",
             "assessed_on": first["assessed_on"], "fellow": first["fellow"], "fellow_email": first["fellow_email"],
             "submitted_at": b.submitted_at.isoformat() if b.submitted_at else None, "submitted_by": b.submitted_by or "",
             # The girls who completed the assessment: counted from the papers while each has a gender (a
@@ -345,7 +353,7 @@ def export_table(rows: List[dict]):
         table.append([
             n, r["state"], r["district"], r["block"], r["cluster"],
             date.fromisoformat(r["assessed_on"]) if r["assessed_on"] else "",
-            r["fellow"], r["school"], r["student"], r["gender"], r["grade"],
+            r["fellow"], r["school"], r["student"], r["gender"], r["grade"], r.get("division", ""),
             "" if r["hands_on"] is None else r["hands_on"],
             "" if r["score"] is None else r["score"],
             *answers,

@@ -5,8 +5,9 @@ import { KeyboardEvent as ReactKeyboardEvent, useId } from 'react';
 import { Sheet, Test } from '../../lib/api';
 import { AnswerKind, answerKind, keyText, lettersText } from '../../lib/sheets';
 
-/** 'free': the answer key has no answer for this question, so it does not count. */
-export type CellKind = AnswerKind | 'free';
+/** 'free': the answer key has no answer for this question, so it does not count. 'scored': one bubble of a
+ *  question with marks for each choice ("how sure are you"), which is neither right nor wrong. */
+export type CellKind = AnswerKind | 'free' | 'scored';
 
 export interface AnswerCell {
   /** q1 ... q50, the same label the picture's layout uses. */
@@ -18,14 +19,24 @@ export interface AnswerCell {
    *  answer key has no answer for this question. */
   correct: string;
   kind: CellKind;
+  /** A question with marks for each choice: those marks ({ A: 4, B: 3, ... }), and the marks this answer earned. */
+  choice?: Record<string, number>;
+  earned?: number;
 }
 
-export function answerCells(sheet: Sheet, test: Pick<Test, 'question_count' | 'answer_key'>): AnswerCell[] {
+export function answerCells(sheet: Sheet, test: Pick<Test, 'question_count' | 'answer_key' | 'choice_marks'>): AnswerCell[] {
   const cells: AnswerCell[] = [];
   for (let n = 1; n <= test.question_count; n++) {
     const label = `q${n}`;
     const marked = (sheet.answers?.[label] || '').trim();
     const correct = (test.answer_key?.[label] || '').trim();
+    const choice = test.choice_marks?.[label];
+    if (choice) {
+      // Blank or two bubbles earn 0 (the call on 17 December).
+      const kind: CellKind = !marked ? 'blank' : marked.length > 1 ? 'multi' : 'scored';
+      cells.push({ label, n, marked, correct, kind, choice, earned: kind === 'scored' ? choice[marked] ?? 0 : 0 });
+      continue;
+    }
     const kind: CellKind = !correct && marked.length <= 1 ? 'free' : answerKind(marked, correct);
     cells.push({ label, n, marked, correct, kind });
   }
@@ -38,6 +49,7 @@ const LOOK: Record<CellKind, string> = {
   blank: 'border-line bg-ivory text-muted',
   multi: 'border-sun-ink bg-sun-wash text-sun-ink',
   free: 'border-dashed border-line bg-white text-muted',
+  scored: 'border-leaf-wash bg-white text-leaf-ink',
 };
 
 const LEGEND: { kind: CellKind; word: string }[] = [
@@ -48,6 +60,18 @@ const LEGEND: { kind: CellKind; word: string }[] = [
 ];
 
 const NOT_COUNTED = 'It is not counted: the answer key has no answer for it.';
+const marksWord = (n: number) => `${n} ${n === 1 ? 'mark' : 'marks'}`;
+/** "A 4, B 3, C 2, D 1": the marks of each choice, the choices worth nothing left out. */
+const choiceText = (choice: Record<string, number>) =>
+  Object.entries(choice).filter(([, v]) => v !== 0).map(([letter, v]) => `${letter} ${v}`).join(', ');
+
+/** A question with marks for each choice, in words (after "Question 3: "). */
+function choiceDetail(c: AnswerCell): string {
+  const marks = `Marks for each choice: ${choiceText(c.choice || {})}.`;
+  if (c.kind === 'scored') return `marked ${c.marked}, ${marksWord(c.earned ?? 0)}. ${marks}`;
+  if (c.kind === 'multi') return `${lettersText(c.marked)} are ${filledWord(c.marked)} filled, so it gets 0 marks. ${marks}`;
+  return `blank, 0 marks. ${marks}`;
+}
 const filledWord = (marked: string) => (marked.length === 2 ? 'both' : 'all');
 
 /** Squares in one row: the grid below has as many columns (grid-cols-10). */
@@ -70,6 +94,7 @@ function moveWithArrows(e: ReactKeyboardEvent<HTMLDivElement>) {
 
 /** What a screen reader says for one square. */
 function cellLabel(c: AnswerCell): string {
+  if (c.choice) return `Question ${c.n}: ${choiceDetail(c)}`;
   const key = c.correct ? ` The right answer is ${keyText(c.correct)}.` : ` ${NOT_COUNTED}`;
   switch (c.kind) {
     case 'right': return `Question ${c.n}: marked ${lettersText(c.marked)}, right.`;
@@ -82,6 +107,7 @@ function cellLabel(c: AnswerCell): string {
 
 /** The line under the grid for the question the teacher picked (after "Question 3:"). */
 function cellDetail(c: AnswerCell): string {
+  if (c.choice) return choiceDetail(c);
   switch (c.kind) {
     case 'right': return `marked ${lettersText(c.marked)}. That is the right answer.`;
     case 'wrong': return `marked ${lettersText(c.marked)}. The right answer is ${keyText(c.correct)}.`;
@@ -100,6 +126,11 @@ function summaryText(cells: AnswerCell[]): string {
   if (count('blank')) parts.push(`${count('blank')} blank`);
   if (count('multi')) parts.push(`${count('multi')} with two marks`);
   if (count('free')) parts.push(`${count('free')} not counted`);
+  const scored = cells.filter(c => c.kind === 'scored');
+  if (scored.length) {
+    const earned = scored.reduce((t, c) => t + (c.earned ?? 0), 0);
+    parts.push(`${marksWord(earned)} from ${scored.length === 1 ? 'the question' : `${scored.length} questions`} with marks for each choice`);
+  }
   return parts.join(' · ');
 }
 
@@ -113,7 +144,9 @@ export default function AnswerGrid({ cells, selected, onSelect, compact }: {
 }) {
   const titleId = useId();
   const picked = cells.find(c => c.label === selected) || null;
-  const legend = cells.some(c => c.kind === 'free') ? [...LEGEND, { kind: 'free' as CellKind, word: 'not counted' }] : LEGEND;
+  const legend = [...LEGEND,
+    ...(cells.some(c => c.kind === 'free') ? [{ kind: 'free' as CellKind, word: 'not counted' }] : []),
+    ...(cells.some(c => c.kind === 'scored') ? [{ kind: 'scored' as CellKind, word: 'marks for each choice' }] : [])];
 
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-2.5 px-5 pb-5 pt-4">
@@ -143,6 +176,7 @@ export default function AnswerGrid({ cells, selected, onSelect, compact }: {
                 c.marked.length > 2 ? 'text-[12px] leading-5' : 'text-[15px] leading-5')}>
                 {c.marked || '–'}
               </span>
+              {c.kind === 'scored' && <span aria-hidden="true" className="text-[11px] font-semibold leading-[13px]">+{c.earned}</span>}
             </button>
           );
         })}

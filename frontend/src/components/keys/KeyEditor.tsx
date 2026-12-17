@@ -12,8 +12,9 @@ import SelectBox from '../SelectBox';
 import { useToast } from '../Toast';
 import { Notice } from '../ui';
 import AnswerGrid from './AnswerGrid';
+import ChoiceMarks from './ChoiceMarks';
 import {
-  checkDraft, CHOICES, choicesLabel, clearedText, draftFrom, fillAnswers, firstAnswers, fitsChoices, KeyDraft,
+  bestChoice, checkDraft, CHOICES, choicesLabel, clearedText, draftFrom, fillAnswers, firstAnswers, fitsChoices, KeyDraft,
   MarksField,
   missingQuestions, missingText, parseCount, payloadOf, Problem, problemFromError, qLabel, readQuickFill, sameDraft,
   stillOpen,
@@ -138,7 +139,7 @@ export default function KeyEditor({
   const errorFor = (kind: Problem['kind']) => shown.find(p => p.kind === kind)?.text;
   const missingProblem = errorFor('answers');
   // The dashboard settings explain themselves where they are, under the marks.
-  const otherProblems = shown.filter(p => p.kind !== 'answers' && p.kind !== 'skills' && p.kind !== 'handsOn');
+  const otherProblems = shown.filter(p => !['answers', 'choice', 'skills', 'handsOn'].includes(p.kind));
   const stillCleared = cleared.filter(n => n <= draft.count && !draft.answers[qLabel(n)]);
   const use = ownUse ?? usedBy;
   const useKnown = usedBy?.all === true;
@@ -246,6 +247,18 @@ export default function KeyEditor({
       return { ...d, answers };
     });
   }, []);
+
+  // A question with marks for each choice shows its best choice as its answer in the grid, as it is saved.
+  function changeChoice(choice: KeyDraft['choice']) {
+    setDraft(d => {
+      const answers = { ...d.answers };
+      Object.entries(choice).forEach(([q, marks]) => {
+        const best = bestChoice(marks, d.options);
+        if (best) answers[q] = best;
+      });
+      return { ...d, choice, answers };
+    });
+  }
 
   function changeCount(text: string) {
     setCountText(text);
@@ -405,7 +418,8 @@ export default function KeyEditor({
           // The results of past batches are shown against the key as it is now, so say so before it changes.
           <p className="hint">
             {capitalise(usedByText(use))}. Sheets already checked keep their marks, but their results will show
-            right and wrong against the new answers. For a different test, make a new key instead.
+            right and wrong against the new answers. Marks for each choice are different: a change marks the sheets of
+            sessions not yet approved again. For a different test, make a new key instead.
           </p>
         )}
       </div>
@@ -485,6 +499,8 @@ export default function KeyEditor({
         <AnswerGrid containerRef={gridRef} count={draft.count} options={draft.options} answers={draft.answers}
           showMissing={triedSave} allowSeveral={allowSeveral} onChange={setAnswer} labelledBy={id('answers')} />
       </div>
+
+      <ChoiceMarks draft={draft} disabled={busy !== null} error={errorFor('choice')} onChange={changeChoice} />
 
       {otherProblems.length > 0 && (
         <Notice key={round} tone="error">

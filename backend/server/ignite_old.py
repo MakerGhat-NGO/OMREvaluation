@@ -399,7 +399,7 @@ def build_old_rows(session, names: Dict[str, str]) -> List[dict]:
             "state": r.state, "district": r.district, "block": r.block, "cluster": r.cluster,
             "assessed_on": r.assessed_on.isoformat() if r.assessed_on else None,
             "fellow": names.get(email) or r.fellow, "fellow_email": email,
-            "school": r.school, "student": r.student, "gender": r.gender, "grade": r.grade,
+            "school": r.school, "student": r.student, "gender": r.gender, "grade": r.grade, "division": "",
             "hands_on": r.hands_on, "hands_on_max": most_hands_on if r.hands_on is not None else None,
             "score": r.score, "max_score": OLD_TEST_MARKS, "percent": percent, "combined": combined,
             "answers": answers, "marks": [], "skills": r.skills, "scan": r.scan,

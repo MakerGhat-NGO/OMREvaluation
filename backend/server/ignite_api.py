@@ -11,8 +11,9 @@ from sqlalchemy.orm import selectinload
 from omr import needs_all, score_answers
 from .api import _BATCH_COUNTS, api, db, engine, now
 from .auth import require_admin, require_user
-from .ignite import (apply_test_ignite, clean_grade, clean_text, default_school, dup_key, duplicates_in, ignite_on,
-                     name_as_school, number, school_key, set_details, sheet_dict, student_grade, student_school)
+from .ignite import (apply_test_ignite, clean_division, clean_grade, clean_text, default_school, dup_key, duplicates_in, ignite_on,
+                     name_as_school, number, school_key, set_details, sheet_dict, student_division, student_grade,
+                     student_school)
 from .ignite_feed import BLOCK_NAMES, key, place_key
 from .models import Batch, IgniteBlock, IgniteDistrict, Sheet, State, Test, girls_on_papers, iso
 
@@ -99,7 +100,7 @@ def list_places():
     """The districts, blocks, schools and grades typed on earlier batches, to suggest while a
     teacher types: the same school should be spelt the same way every time."""
     rows = (db().query(Batch.state_id, Batch.district, Batch.block, Batch.school, Batch.schools_json, Batch.grade,
-                       Batch.name)
+                       Batch.name, Batch.division)
             .filter(Batch.district.isnot(None)).distinct().all())
     found = set()
     for r in rows:
@@ -124,6 +125,7 @@ def list_places():
                                 "status": status.get((key(d), place_key(b)), "") if not sc else ""}
                                for s, d, b, sc in places],
                     "grades": sorted({r.grade for r in rows if r.grade}),
+                    "divisions": sorted({r.division for r in rows if r.division}),
                     # The other spellings of a block ("devla" is "Deola"), so the Check page lists a school
                     # under its block whichever way the block was typed, as the server compares them.
                     "block_names": dict(BLOCK_NAMES)})
@@ -211,7 +213,7 @@ def correct_sheet(sheet_id):
             change("Typed in by hand", before["error_reason"], "")
         if s.status == "ok":
             s.score = score_answers(answers, test.answer_key, test.marks_correct, test.marks_incorrect,
-                                    test.marks_unmarked)
+                                    test.marks_unmarked, test.choice_marks)
         if body.get("confirm"):
             if s.status != "ok":
                 abort(400, "type in what is on this sheet first, or leave it out")
@@ -248,6 +250,12 @@ def correct_sheet(sheet_id):
         s.grade = (value if value != (b.grade or "") else "") or None
         if student_grade(s, b) != before_grade:
             change("Grade", before_grade, student_grade(s, b))
+    if "division" in body:
+        value = clean_division(body["division"])
+        before_division = student_division(s, b)
+        s.division = (value if value != (b.division or "") else "") or None
+        if student_division(s, b) != before_division:
+            change("Division", before_division, student_division(s, b))
     if body.get("not_duplicate"):
         # The fellow says the papers of the same name and grade are different students: every paper
         # of that name and grade in the session keeps it, until its name or grade changes.
@@ -267,7 +275,7 @@ def correct_sheet(sheet_id):
         s.fields_json, s.answers_json = json.dumps(fields), json.dumps(answers)
         s.changes_json = json.dumps(s.changes + [{"by": g.user.email, "at": iso(now()), "changes": changed}])
         db().commit()
-    return jsonify(sheet_dict(s, test.answer_key, test.skill_map))
+    return jsonify(sheet_dict(s, test.answer_key, test.skills_counted))
 
 
 # ---- sending a checked batch to the admin ------------------------------------------------

@@ -17,7 +17,7 @@ import { useToast } from '../components/Toast';
 import { Chip, EmptyState, LiveCount, Notice } from '../components/ui';
 import { api, ApiError, Batch, Me, Sheet, Test } from '../lib/api';
 import { capitalise, fmtScore, friendlyDate, plural, whoDid } from '../lib/format';
-import { batchTitle, igniteOn, keptSheets, lacksOf } from '../lib/ignite';
+import { batchTitle, igniteOn, keptSheets, lacksOf, maxScoreOf } from '../lib/ignite';
 import {
   checkSummary, countKinds, Problem, problemsOf, rollNumber, SheetKind, sheetKind, sheetTitle, sourceLabel, studentName,
 } from '../lib/sheets';
@@ -270,7 +270,7 @@ function BatchResults({ id, me }: { id: string; me: Me }) {
   // the one that counts. When the session's own change (a second school added, the grade cleared), the
   // sheets loaded before carry the old ones, so the boxes under the students would not show what is
   // missing now: ask for the sheets again. Not on the first load, nor on a move to another batch.
-  const sessionKey = data ? [data.batch.id, schoolsKey, data.batch.grade ?? ''].join('\n') : '';
+  const sessionKey = data ? [data.batch.id, schoolsKey, data.batch.grade ?? '', data.batch.division ?? ''].join('\n') : '';
   const lastSessionKey = useRef('');
   useEffect(() => {
     const before = lastSessionKey.current;
@@ -390,7 +390,7 @@ function BatchResults({ id, me }: { id: string; me: Me }) {
   // A batch is one school's: with IGNITE the school is its name (see batchTitle).
   const named = batchTitle(batch, ignite);
   const title = named || batch.test_name || test.name;
-  const maxScore = Object.keys(test.answer_key || {}).length * test.marks_correct;
+  const maxScore = maxScoreOf(test);
   const outOf = maxScore > 0 ? ` of ${fmtScore(maxScore)}` : '';
   // The server's figure, so this line and the Results list round the same way.
   const average = batch.average_score;

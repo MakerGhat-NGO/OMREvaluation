@@ -14,6 +14,8 @@ export interface SubmittedRow {
   assessed_on: string | null;
   fellow: string; fellow_email: string;
   school: string; student: string; gender: '' | 'Male' | 'Female'; grade: string;
+  /** '' for none, and for every student of the old master sheet. */
+  division?: string;
   hands_on: number | null; hands_on_max: number | null;
   score: number | null; max_score: number;
   /** The master's Percentage: the score over the most marks, as a fraction. */
@@ -22,7 +24,7 @@ export interface SubmittedRow {
   combined: number | null;
   /** The answer to each question, q1 first; '' for none. */
   answers: string[];
-  /** 1 for each answer that earned its marks. */
+  /** 1 for each answer that earned its marks; a question with marks for each choice has the marks it earned. */
   marks: number[];
   skills: Record<string, number>;
   scan: string;
@@ -50,7 +52,7 @@ export interface StudentsPage { rows: SubmittedRow[]; total: number; offset: num
 /** One submitted batch. */
 export interface SubmittedSession {
   id: string; name: string; test: string; state: string; district: string; block: string; cluster: string;
-  schools: string[]; grade: string; assessed_on: string | null; fellow: string; fellow_email: string;
+  schools: string[]; grade: string; division?: string; assessed_on: string | null; fellow: string; fellow_email: string;
   submitted_at: string | null; submitted_by: string;
   papers: number;
   /** The students who came, and the girls among them, as the fellow typed them; null when not typed. */
@@ -189,7 +191,8 @@ export function percentText(share: number | null | undefined): string {
 }
 
 /** What the server calls the change of a box on the page: the box is the page's name for it. */
-const WHAT: Record<string, string> = { student: 'Name', gender: 'gender', hands_on: 'Hands-on score', school: 'School', grade: 'Grade' };
+const WHAT: Record<string, string> = { student: 'Name', gender: 'gender', hands_on: 'Hands-on score', school: 'School', grade: 'Grade',
+  division: 'Division' };
 
 /** Was this box corrected after the scan? field: student, gender, hands_on, school, grade or q7. */
 export const wasChanged = (row: Pick<SubmittedRow, 'changed'>, field: string) => row.changed.includes(WHAT[field] || field);

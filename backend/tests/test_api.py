@@ -169,18 +169,19 @@ def test_batch_counts_csv_and_marks_scheme(client):
     rows = list(csv.reader(io.StringIO(r.data.decode("utf-8-sig"))))
     assert rows[0][:10] == ["Sr No", "State", "District", "Block", "Cluster (if get)", "Date of assessment",
                             "Date of data entry", "Fellow/Team Member Name", "School Name", "Student Name"]
-    assert rows[0][10:16] == ["Roll number", "Mobile Number", "Gender", "Grade", "Hand-on Activity Score", "Assessment Score"]
-    assert rows[0][16:66] == [f"q{i}" for i in range(1, 51)]
-    assert rows[0][66:] == ["Needs a check", "Reason", "Scan file"]
+    assert rows[0][10:17] == ["Roll number", "Mobile Number", "Gender", "Grade", "Division", "Hand-on Activity Score",
+                             "Assessment Score"]
+    assert rows[0][17:67] == [f"q{i}" for i in range(1, 51)]
+    assert rows[0][67:] == ["Needs a check", "Reason", "Scan file"]
     assert len(rows) == 3
     # Rows follow the scans' names: double_marked.jpg (Rahul) comes before filled_sheet.jpg (Asha).
     asha_row = next(r for r in rows[1:] if r[9] == "Asha Patil")
     assert asha_row[:2] == ["2", "Maharashtra"] and asha_row[2:6] == ["", "", "", ""]
     assert asha_row[6] == datetime.now(INDIA).date().isoformat()   # entered today
     assert asha_row[7] == "Admin" and asha_row[10:13] == ["2301", "9876500011", "Female"]
-    assert asha_row[15] == "42.5" and asha_row[16] == "A" and asha_row[66:] == ["", "", "filled_sheet.jpg"]
+    assert asha_row[16] == "42.5" and asha_row[17] == "A" and asha_row[67:] == ["", "", "filled_sheet.jpg"]
     rahul_row = next(r for r in rows[1:] if r[9] == "Rahul Desai")
-    assert rahul_row[66] == "yes" and "q15" in rahul_row[67]
+    assert rahul_row[67] == "yes" and "q15" in rahul_row[68]
 
     # A batch is never closed to more sheets: finishing records the end of a run, and the next run
     # opens it again.
@@ -212,7 +213,7 @@ def test_results_workbook_for_google_sheets(client):
     assert [r[9] for r in rows[1:]] == ["Asha Patil", "Vikram Rao", "Meera Iyer"]
     assert [r[0] for r in rows[1:]] == [1, 2, 3]
     # The roll number stays text (a leading zero would survive), the score is a number, the date a date.
-    assert rows[1][10] == "2301" and isinstance(rows[1][15], (int, float)) and rows[1][15] == 44
+    assert rows[1][10] == "2301" and isinstance(rows[1][16], (int, float)) and rows[1][16] == 44
     assert hasattr(rows[1][6], "year") and rows[1][5] is None
     assert [r[-1] for r in rows[1:]] == ["filled_sheet.jpg", "two_sheets.pdf, page 1", "two_sheets.pdf, page 2"]
 

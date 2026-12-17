@@ -89,6 +89,10 @@ class Test(Base):
     # The grade the sheets of this key are usually from: a new session takes it as its own grade, and a
     # student of another class gets their own on their sheet (the call on 1 December). NULL: none.
     grade: Mapped[Optional[str]] = mapped_column(Unicode(50), nullable=True)
+    # The questions with marks for each choice instead of one right answer ("how sure are you": A 4,
+    # B 3, C 2, D 1), as {"q35": {"A": 4, "B": 3, "C": 2, "D": 1}}. The key's answer for such a
+    # question is its best choice. NULL: none (the call on 17 December).
+    choice_marks_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     batches: Mapped[list["Batch"]] = relationship(back_populates="test")
 
     @property
@@ -103,6 +107,22 @@ class Test(Base):
     def skill_map(self) -> Dict[str, str]:
         return json.loads(self.skill_map_json or "{}")
 
+    @property
+    def choice_marks(self) -> Dict[str, Dict[str, float]]:
+        return json.loads(self.choice_marks_json or "{}")
+
+    @property
+    def skills_counted(self) -> Dict[str, str]:
+        """The skills of the questions that have a right answer: a question with marks for each
+        choice is right or wrong for no skill."""
+        choice = self.choice_marks
+        return {q: skill for q, skill in self.skill_map.items() if q not in choice}
+
+    @property
+    def most_marks(self) -> float:
+        from omr import most_marks
+        return most_marks(self.answer_key, self.marks_correct, self.choice_marks)
+
     def to_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "question_count": self.question_count, "options": self.options,
                 "marks_correct": self.marks_correct, "marks_incorrect": self.marks_incorrect,
@@ -110,7 +130,7 @@ class Test(Base):
                 "created_by": self.created_by, "created_at": iso(self.created_at),
                 "archived": self.archived, "skill_map": self.skill_map, "hands_on_max": self.hands_on_max,
                 "hands_on_pass": self.hands_on_pass, "roll_optional": bool(self.roll_optional),
-                "grade": self.grade or ""}
+                "grade": self.grade or "", "choice_marks": self.choice_marks}
 
 
 class State(Base):
@@ -152,6 +172,8 @@ class Batch(Base):
     # reading; a batch from before the list has only school.
     schools_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     grade: Mapped[Optional[str]] = mapped_column(Unicode(50), nullable=True)
+    # The division (section) of the class, "A" or "B", next to the grade. Optional (the call on 17 December).
+    division: Mapped[Optional[str]] = mapped_column(Unicode(50), nullable=True)
     assessed_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     students_reached: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     # The girls who completed the assessment (the papers), typed by the teacher, or counted from the
@@ -192,7 +214,8 @@ class Batch(Base):
              "finished_at": iso(self.finished_at), "status": self.status,
              "district": self.district or "", "block": self.block or "", "school": ", ".join(self.schools),
              "schools": self.schools,
-             "grade": self.grade or "", "assessed_on": self.assessed_on.isoformat() if self.assessed_on else None,
+             "grade": self.grade or "", "division": self.division or "",
+             "assessed_on": self.assessed_on.isoformat() if self.assessed_on else None,
              "students_reached": self.students_reached, "girls_reached": self.girls_reached,
              "cluster": self.cluster or "",
              "submitted_at": iso(self.submitted_at), "submitted_by": self.submitted_by or "",
@@ -212,7 +235,7 @@ class Batch(Base):
             d["girls_counted"] = girls_on_papers(sheets)
             scores = [s.score for s in sheets if s.status == "ok" and s.score is not None]
             d["average_score"] = round(sum(scores) / len(scores), 1) if scores else None
-            d["max_score"] = len(self.test.answer_key) * self.test.marks_correct if self.test else None
+            d["max_score"] = self.test.most_marks if self.test else None
             d["hands_on_max"] = self.test.hands_on_max if self.test else None
         return d
 
@@ -258,6 +281,7 @@ class Sheet(Base):
     # classes. NULL means the session's (see student_school and student_grade in ignite.py).
     school: Mapped[Optional[str]] = mapped_column(Unicode(200), nullable=True)
     grade: Mapped[Optional[str]] = mapped_column(Unicode(50), nullable=True)
+    division: Mapped[Optional[str]] = mapped_column(Unicode(50), nullable=True)
     # An admin marks the top students of a district for the dashboard.
     top5: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     top1: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
@@ -283,9 +307,10 @@ class Sheet(Base):
         return json.loads(self.changes_json or "[]")
 
     def to_dict(self) -> dict:
-        from .ignite import student_grade, student_school
+        from .ignite import student_division, student_grade, student_school
         d = {"id": self.id, "batch_id": self.batch_id, "source_name": self.source_name, "page_no": self.page_no,
              "school": student_school(self, self.batch), "grade": student_grade(self, self.batch),
+             "division": student_division(self, self.batch),
              "status": self.status, "error_reason": self.error_reason, "fields": self.fields,
              "answers": self.answers, "score": self.score, "needs_review": self.needs_review,
              "review_reason": self.review_reason, "has_checked_image": bool(self.checked_path),

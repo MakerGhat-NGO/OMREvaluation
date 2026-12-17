@@ -4,7 +4,7 @@
 import { ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, ApiError, Me, Sheet, SheetChange, Test } from '../../lib/api';
 import { capitalise, fmtScore, friendlyDate, whoDid } from '../../lib/format';
-import { scoreOf } from '../../lib/ignite';
+import { maxScoreOf, scoreOf } from '../../lib/ignite';
 import { FIELD, keyText, needsAll, qNumber, sheetKind } from '../../lib/sheets';
 import { IconCheck, IconPencil } from '../Icons';
 import SelectBox from '../SelectBox';
@@ -27,7 +27,7 @@ export interface FixContext {
 interface Draft {
   fields: Record<string, string>; answers: Record<string, string>; handsOn: string;
   /** The student's school and grade as the master sheet has them: their own, else the session's. */
-  school: string; grade: string;
+  school: string; grade: string; division: string;
 }
 
 const FIELDS: string[] = [FIELD.name, FIELD.roll, FIELD.mobile, FIELD.gender];
@@ -40,7 +40,7 @@ function draftOf(sheet: Sheet, test: Test): Draft {
   for (let n = 1; n <= test.question_count; n++) answers[`q${n}`] = (sheet.answers?.[`q${n}`] || '').trim();
   return {
     fields, answers, handsOn: sheet.hands_on_score == null ? '' : String(sheet.hands_on_score),
-    school: (sheet.school || '').trim(), grade: (sheet.grade || '').trim(),
+    school: (sheet.school || '').trim(), grade: (sheet.grade || '').trim(), division: (sheet.division || '').trim(),
   };
 }
 
@@ -182,6 +182,7 @@ export function useSheetFix(
     // session's own is not kept on the student, it follows the session.
     if (draft.school !== (sheet.school || '').trim()) body.school = draft.school;
     if (draft.grade.trim() !== (sheet.grade || '').trim()) body.grade = draft.grade.trim();
+    if (draft.division.trim() !== (sheet.division || '').trim()) body.division = draft.division.trim();
     const typed = draft.handsOn.trim();
     if (typed !== (sheet.hands_on_score == null ? '' : String(sheet.hands_on_score))) {
       const marks = Number(typed);
@@ -245,6 +246,11 @@ export function useSheetFix(
             <input className="input" type="text" maxLength={50} autoComplete="off" value={draft.grade}
               onChange={e => setDraft(d => (d ? { ...d, grade: e.target.value } : d))} />
           </label>
+          <label className="field min-w-0">
+            <span>Division <span className="field-note">(optional; the session's, unless this student is in another)</span></span>
+            <input className="input" type="text" maxLength={50} autoComplete="off" value={draft.division} placeholder="e.g. A"
+              onChange={e => setDraft(d => (d ? { ...d, division: e.target.value } : d))} />
+          </label>
           {test.hands_on_max != null && (
             <label className="field min-w-0">
               <span>Activity score <span className="field-note">(hands-on activity, out of {fmtScore(test.hands_on_max)}
@@ -303,7 +309,7 @@ export function useSheetFix(
     const picked = selected && selected in draft.answers ? selected : null;
     // The key asks for more than one bubble on the picked question: several letters can be chosen.
     const pickedSeveral = !!picked && needsAll(test.answer_key?.[picked]);
-    const maxScore = Object.keys(test.answer_key || {}).length * test.marks_correct;
+    const maxScore = maxScoreOf(test);
     let saveText = kind === 'fine' ? 'Save' : 'Save and mark as checked';
     if (busy === 'save') saveText = 'Saving…';
     afterAnswers = (

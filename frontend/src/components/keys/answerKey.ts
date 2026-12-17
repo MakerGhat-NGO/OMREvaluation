@@ -40,7 +40,32 @@ export interface KeyDraft {
   /** q1 -> "A"; "BC" when B and C must both be filled, "B/C" when either one is right. Can hold
    *  answers past `count` while the Questions box is being typed in. */
   answers: Record<string, string>;
+  /** The questions with marks for each choice ("how sure are you"), q35 -> { A: '4', B: '3', ... } as typed.
+   *  Such a question needs no right answer: its best choice is saved as its answer. */
+  choice: Record<string, Record<string, string>>;
 }
+
+/** The marks a new question with marks for each choice starts with: A 4, B 3, C 2, D 1, then 0 (the call on 17 December). */
+export const STARTING_MARKS = [4, 3, 2, 1];
+export const startingMarks = (options: string): Record<string, string> =>
+  Object.fromEntries(options.split('').map((letter, i) => [letter, String(STARTING_MARKS[i] ?? 0)]));
+
+/** A choice's typed marks as a number: an empty box is 0. NaN when it holds something else. */
+export const choiceNumber = (text: string | undefined) => ((text ?? '').trim() === '' ? 0 : Number(text));
+
+/** The choice with the most marks, the first in the order of the sheet when two are worth the same. */
+export function bestChoice(marks: Record<string, string>, options: string): string {
+  let best = '';
+  options.split('').forEach(letter => {
+    const v = choiceNumber(marks[letter]);
+    if (Number.isFinite(v) && (best === '' || v > choiceNumber(marks[best]))) best = letter;
+  });
+  return best;
+}
+
+/** The questions of 1..count with marks for each choice, in order. */
+export const choiceQuestions = (d: Pick<KeyDraft, 'choice' | 'count'>): number[] =>
+  Object.keys(d.choice).map(qNumberOf).filter(n => n <= d.count).sort((a, b) => a - b);
 
 /** True when every letter of a key's answer is one of the answer choices. */
 export const fitsChoices = (answer: string, options: string) =>
@@ -63,7 +88,7 @@ const numberText = (v: number | null | undefined, fallback: number) =>
 /** The editor's starting point: a stored key, or an empty one with the usual marks. */
 export function draftFrom(test: Test | null, max: number): KeyDraft {
   if (!test) {
-    return { name: '', count: max, options: 'ABCDE', marksRight: '1', marksWrong: '0', marksBlank: '0', answers: {} };
+    return { name: '', count: max, options: 'ABCDE', marksRight: '1', marksWrong: '0', marksBlank: '0', answers: {}, choice: {} };
   }
   const options = (test.options || 'ABCDE').toUpperCase();
   const count = Math.min(Math.max(test.question_count || max, 1), max);
@@ -72,6 +97,12 @@ export function draftFrom(test: Test | null, max: number): KeyDraft {
     const answer = tidyAnswer(test.answer_key?.[qLabel(n)] || '', options);
     if (answer) answers[qLabel(n)] = answer;
   }
+  const choice: Record<string, Record<string, string>> = {};
+  Object.entries(test.choice_marks || {}).forEach(([q, marks]) => {
+    if (qNumberOf(q) <= count) {
+      choice[q] = Object.fromEntries(options.split('').map(letter => [letter, String(marks[letter] ?? 0)]));
+    }
+  });
   return {
     name: test.name || '',
     count,
@@ -80,6 +111,7 @@ export function draftFrom(test: Test | null, max: number): KeyDraft {
     marksWrong: numberText(test.marks_incorrect, 0),
     marksBlank: numberText(test.marks_unmarked, 0),
     answers,
+    choice,
   };
 }
 
@@ -90,13 +122,16 @@ export function sameDraft(a: KeyDraft, b: KeyDraft): boolean {
   for (let n = 1; n <= a.count; n++) {
     if ((a.answers[qLabel(n)] || '') !== (b.answers[qLabel(n)] || '')) return false;
   }
-  return true;
+  const qs = choiceQuestions(a);
+  if (qs.join() !== choiceQuestions(b).join()) return false;
+  return qs.every(n => a.options.split('').every(letter =>
+    choiceNumber(a.choice[qLabel(n)][letter]) === choiceNumber(b.choice[qLabel(n)]?.[letter])));
 }
 
 /** Question numbers (1..count) that have no answer yet. */
 export function missingQuestions(d: KeyDraft): number[] {
   const out: number[] = [];
-  for (let n = 1; n <= d.count; n++) if (!d.answers[qLabel(n)]) out.push(n);
+  for (let n = 1; n <= d.count; n++) if (!d.answers[qLabel(n)] && !d.choice[qLabel(n)]) out.push(n);
   return out;
 }
 
@@ -128,7 +163,7 @@ export function parseCount(text: string, max: number): number | null {
 export const isNumberText = (s: string) => s.trim() !== '' && Number.isFinite(Number(s));
 
 /** 'skills' and 'handsOn' are the dashboard settings under the marks in the editor (IGNITE). */
-export type ProblemKind = 'name' | MarksField | 'answers' | 'skills' | 'handsOn' | 'server';
+export type ProblemKind = 'name' | MarksField | 'answers' | 'choice' | 'skills' | 'handsOn' | 'server';
 export interface Problem { kind: ProblemKind; text: string; }
 
 const MARKS: { field: MarksField; label: string; example: string }[] = [
@@ -165,7 +200,22 @@ export function checkDraft(d: KeyDraft): Problem[] {
   });
   const missing = missingQuestions(d);
   if (missing.length > 0) out.push({ kind: 'answers', text: missingText(missing, d.count) });
+  const badChoice = choiceProblem(d);
+  if (badChoice) out.push({ kind: 'choice', text: badChoice });
   return out;
+}
+
+/** What is wrong with the marks for each choice, or ''. Marks go from -100 to 100; an empty box is 0. */
+export function choiceProblem(d: KeyDraft): string {
+  for (const n of choiceQuestions(d)) {
+    const marks = d.choice[qLabel(n)];
+    const bad = d.options.split('').find(letter => {
+      const v = choiceNumber(marks[letter]);
+      return !Number.isFinite(v) || v < -100 || v > 100;
+    });
+    if (bad) return `Question ${n}: write a number from -100 to 100 for ${bad}, or leave it empty for 0.`;
+  }
+  return '';
 }
 
 /** False once the person has fixed it, so a message never stays up after the problem is gone. */
@@ -179,6 +229,8 @@ export function stillOpen(p: Problem, d: KeyDraft): boolean {
       return !isNumberText(d[p.kind]);
     case 'answers':
       return missingQuestions(d).length > 0;
+    case 'choice':
+      return choiceProblem(d) !== '';
     default:
       return true;
   }
@@ -227,6 +279,13 @@ export function payloadOf(d: KeyDraft) {
     const letter = d.answers[qLabel(n)];
     if (letter) answer_key[qLabel(n)] = letter;
   }
+  // A question with marks for each choice: its best choice is its answer (the server does the same).
+  const choice_marks: Record<string, Record<string, number>> = {};
+  choiceQuestions(d).forEach(n => {
+    const marks = d.choice[qLabel(n)];
+    choice_marks[qLabel(n)] = Object.fromEntries(d.options.split('').map(letter => [letter, choiceNumber(marks[letter])]));
+    answer_key[qLabel(n)] = bestChoice(marks, d.options);
+  });
   return {
     name: d.name.trim(),
     question_count: d.count,
@@ -235,6 +294,7 @@ export function payloadOf(d: KeyDraft) {
     marks_incorrect: Number(d.marksWrong),
     marks_unmarked: Number(d.marksBlank),
     answer_key,
+    choice_marks,
   };
 }
 

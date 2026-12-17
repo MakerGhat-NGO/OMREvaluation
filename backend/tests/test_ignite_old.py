@@ -440,8 +440,9 @@ def test_the_download_has_the_old_students_with_where_they_came_from(client, dat
     r = client.get(f"{BASE}/students.csv", headers=ADMIN)
     rows = list(csv.reader(io.StringIO(r.data.decode("utf-8-sig"))))
     header = rows[0]
-    assert header[:13] == ["Sr No", "State", "District", "Block", "Cluster (if get)", "Date of assessment (if available)",
-                           "Fellow Name", "School Name", "Student Name", "Gender", "Grade", "Hand-on Activity Score", "Assessment Score"]
+    assert header[:14] == ["Sr No", "State", "District", "Block", "Cluster (if get)", "Date of assessment (if available)",
+                           "Fellow Name", "School Name", "Student Name", "Gender", "Grade", "Division", "Hand-on Activity Score",
+                           "Assessment Score"]
     assert header[-7:] == ["Percentage with activity", "Changed after the scan", "Possible duplicate", "Session", "Scan file",
                            "Where from", "Saved score in the old sheet"]
     assert len(rows) == 16

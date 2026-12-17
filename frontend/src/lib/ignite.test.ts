@@ -95,7 +95,7 @@ test('suggestions narrow with what is typed', () => {
   const typed = suggestionsFor(places, 's1', { ...NO_DETAILS, district: 'nashik ', block: 'Niphad' });
   expect(typed.blocks).toEqual(['Malegaon', 'Niphad']);
   expect(typed.schools).toEqual(['Janta Highschool']);
-  expect(suggestionsFor(null, 's1', NO_DETAILS)).toEqual({ districts: [], blocks: [], schools: [], grades: [] });
+  expect(suggestionsFor(null, 's1', NO_DETAILS)).toEqual({ districts: [], blocks: [], schools: [], grades: [], divisions: [] });
 });
 
 test('a name spelt several ways is suggested once, the way it is spelt most', () => {
@@ -281,5 +281,6 @@ test('a chosen batch keeps what was typed only where it has nothing', () => {
   const typed = { ...NO_DETAILS, district: 'Pune', block: 'Yeola', assessed_on: '2026-11-02', schools: ['Other'] };
   expect(fillBlanks(own, typed)).toEqual({
     district: 'Nashik', block: 'Yeola', cluster: '', grade: '7', assessed_on: '2026-11-02', schools: ['Lotus Shala'],
+    division: '',
   });
 });
