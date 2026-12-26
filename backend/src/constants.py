@@ -59,3 +59,15 @@ GLOBAL_PAGE_THRESHOLD_BLACK = 100
 # bubbles are a small minority. A sheet of this app's template has about 1200 bubbles, of
 # which at most 130 or so are ever filled, double marks included.
 MAX_FILLED_FRACTION = 0.3
+# A printed circle that is almost rubbed off reads whiter than an empty circle. Left as it is, the
+# widest gap in its question row falls between it and the other circles, so every other circle,
+# empty ones included, reads as filled (19 Dec 2026: a sheet read as ABCD on seven questions whose
+# E circles were faded). Before a row's threshold is chosen, no circle is taken to be brighter than
+# the row's empty circles by more than this: the brighter of the median circle of the row and the
+# median circle of its block, plus this margin.
+EMPTY_CAP_MARGIN = 15
+# A light mark: one circle at least this much darker than every other circle of its row, while the
+# others lie within half of that of each other. It is read, and the sheet is sent for a check. On
+# the 152 scans checked on 26 Dec 2026, no blank row had a gap over 13, and every clear mark had 32
+# or more; the two light marks on the sheet above had 19 and 25.
+LIGHT_MARK_GAP = 16

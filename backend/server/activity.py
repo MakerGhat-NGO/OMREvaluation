@@ -58,7 +58,7 @@ RULES = {
     "create_batch": ("create", "batch"), "finish_batch": ("edit", "batch"), "delete_batch": ("delete", "batch"),
     "update_batch_details": ("edit", "batch"),
     "upload_sheet": ("upload", "batch"),
-    "correct_sheet": ("edit", "sheet"),
+    "correct_sheet": ("edit", "sheet"), "read_sheet_again": ("edit", "sheet"),
     "submit_batch": ("submit", "batch"), "reopen_batch": ("send_back", "batch"), "approve_batch": ("approve", "batch"),
     "add_district": ("create", "district"), "update_district": ("edit", "district"),
     "delete_district": ("delete", "district"),

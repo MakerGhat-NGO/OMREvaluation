@@ -535,6 +535,11 @@ class Engine:
                          key=lambda q: int(QUESTION_RE.match(q).group(1)))
         if doubles:
             reasons.append("two bubbles filled for " + ", ".join(doubles[:5]) + (" ..." if len(doubles) > 5 else ""))
+        # A light mark is read (see LIGHT_MARK_GAP in src/constants.py), but a person should look at it.
+        light = sorted((q for q in getattr(ops, "light_marked", []) if QUESTION_RE.match(q) and q in wanted),
+                       key=lambda q: int(QUESTION_RE.match(q).group(1)))
+        if light:
+            reasons.append("light mark read for " + ", ".join(light[:5]) + (" ..." if len(light) > 5 else ""))
         for label in sorted({self._field_of_part.get(k, k) for k in doubled if not QUESTION_RE.match(k)}):
             if label == "gender":
                 reasons.append("both gender bubbles filled")

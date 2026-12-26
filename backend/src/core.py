@@ -11,6 +11,16 @@ from src.logger import logger
 from src.utils.image import CLAHE_HELPER, ImageUtils
 
 
+def cap_faded(strip_vals, block_empty):
+    """A row's bubble values with faded circles brought down to the level of its empty circles: no
+    value above the brighter of the row's median and the block's median by more than EMPTY_CAP_MARGIN.
+    Rows of fewer than three bubbles have no median to trust and are left as they are."""
+    if len(strip_vals) < 3:
+        return list(strip_vals)
+    cap = max(block_empty, float(np.median(strip_vals))) + constants.EMPTY_CAP_MARGIN
+    return [min(v, cap) for v in strip_vals]
+
+
 class ImageInstanceOps:
     """Class to hold fine-tuned utilities for a group of images. One instance for each processing directory."""
 
@@ -100,9 +110,11 @@ class ImageInstanceOps:
             # Get mean bubbleValues n other stats
             all_q_vals, all_q_strip_arrs, all_q_std_vals = [], [], []
             total_q_strip_no = 0
+            # The questions read from a light mark (see LIGHT_MARK_GAP), for the caller to report.
+            self.light_marked = []
             for field_block in template.field_blocks:
                 box_w, box_h = field_block.bubble_dimensions
-                q_std_vals = []
+                block_strips = []
                 for field_block_bubbles in field_block.traverse_bubbles:
                     q_strip_vals = []
                     for pt in field_block_bubbles:
@@ -113,14 +125,17 @@ class ImageInstanceOps:
                             cv2.mean(img[rect[0] : rect[1], rect[2] : rect[3]])[0]
                             # detectCross(img, rect) ? 100 : 0
                         )
+                    block_strips.append(q_strip_vals)
+                    all_q_vals.extend(q_strip_vals)
+                # The thresholds are chosen from the row values with faded circles brought down to
+                # the level of the row's empty circles (see EMPTY_CAP_MARGIN). Each bubble is still
+                # compared with its own value below, so a faded circle never reads as filled.
+                block_empty = float(np.median([v for strip in block_strips for v in strip]))
+                q_std_vals = []
+                for q_strip_vals in block_strips:
+                    q_strip_vals = cap_faded(q_strip_vals, block_empty)
                     q_std_vals.append(round(np.std(q_strip_vals), 2))
                     all_q_strip_arrs.append(q_strip_vals)
-                    # _, _, _ = get_global_threshold(q_strip_vals, "QStrip Plot",
-                    #   plot_show=False, sort_in_plot=True)
-                    # hist = getPlotImg()
-                    # InteractionUtils.show("QStrip "+field_block_bubbles[0].field_label, hist, 0, 1,config=config)
-                    all_q_vals.extend(q_strip_vals)
-                    # print(total_q_strip_no, field_block_bubbles[0].field_label, q_std_vals[len(q_std_vals)-1])
                     total_q_strip_no += 1
                 all_q_std_vals.extend(q_std_vals)
 
@@ -175,6 +190,8 @@ class ImageInstanceOps:
                     )
                     # print(field_block_bubbles[0].field_label,key,block_q_strip_no, "THR: ",
                     #   round(per_q_strip_threshold,2))
+                    if self.last_light:
+                        self.light_marked.append(field_block_bubbles[0].field_label)
                     per_omr_threshold_avg += per_q_strip_threshold
 
                     # Note: Little debugging visualization - view the particular Qstrip
@@ -524,6 +541,7 @@ class ImageInstanceOps:
 
         """
         config = self.tuning_config
+        self.last_light = False
         # Sort the Q bubbleValues
         q_vals = sorted(q_vals)
 
@@ -569,7 +587,13 @@ class ImageInstanceOps:
             )
             # If not confident, then only take help of global_thr
             if max1 < confident_jump:
-                if no_outliers:
+                # A light mark: one circle well below all the others, which sit close together
+                # (see LIGHT_MARK_GAP). The page's threshold is for dark marks and would miss it.
+                light_gap = q_vals[1] - q_vals[0]
+                if light_gap >= constants.LIGHT_MARK_GAP and q_vals[-1] - q_vals[1] <= light_gap / 2:
+                    self.last_light = True
+                    thr1 = q_vals[0] + light_gap / 2
+                elif no_outliers:
                     # All Black or All White case
                     thr1 = global_thr
                 elif thr1 == 255:

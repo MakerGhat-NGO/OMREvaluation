@@ -77,6 +77,13 @@ describe('answers', () => {
 });
 
 describe('problems a teacher should look at', () => {
+  test('a light mark is named question by question', () => {
+    const p = problemsOf(sheet({ needs_review: true, review_reason: 'light mark read for q14, q21; roll number is blank',
+                                 answers: { q14: 'C', q21: 'A' } }), 50);
+    expect(p.map(x => x.short)).toEqual(['q14', 'q21', 'roll no.']);
+    expect(p[0]).toEqual({ text: 'Question 14: the mark is light and was read as C. Check it on the paper.', boxes: ['q14'], short: 'q14' });
+  });
+
   test('a double-filled question is named and boxed', () => {
     const p = problemsOf(sheet({ needs_review: true, review_reason: 'two bubbles filled for q15' }), 50);
     expect(p).toHaveLength(1);

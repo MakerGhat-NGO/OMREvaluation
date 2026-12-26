@@ -8,8 +8,8 @@ from functools import wraps
 from flask import abort, g, jsonify, request
 from sqlalchemy.orm import selectinload
 
-from omr import needs_all, score_answers
-from .api import _BATCH_COUNTS, api, db, engine, now
+from omr import load_pages, needs_all, score_answers
+from .api import _BATCH_COUNTS, api, db, engine, now, storage
 from .auth import require_admin, require_user
 from .ignite import (apply_test_ignite, clean_division, clean_grade, clean_text, default_school, dup_key, duplicates_in, ignite_on,
                      name_as_school, number, school_key, set_details, sheet_dict, student_division, student_grade,
@@ -275,6 +275,51 @@ def correct_sheet(sheet_id):
         s.fields_json, s.answers_json = json.dumps(fields), json.dumps(answers)
         s.changes_json = json.dumps(s.changes + [{"by": g.user.email, "at": iso(now()), "changes": changed}])
         db().commit()
+    return jsonify(sheet_dict(s, test.answer_key, test.skills_counted))
+
+
+@api.post("/sheets/<sheet_id>/read-again")
+@require_admin
+@ignite_only
+def read_sheet_again(sheet_id):
+    """Reads one sheet again from its stored scan, with the reader as it is now: for a sheet the
+    reader got wrong before it was improved (26 Dec 2026: faded circles and light marks). Only a
+    reading nobody has touched is replaced: a sheet a person checked, corrected or typed in, and every
+    sheet of an approved session, keep what they have. The old reading is kept as the first reading,
+    so "put the first reading back" undoes this."""
+    s = db().get(Sheet, sheet_id) or abort(404)
+    b = s.batch
+    test = b.test
+    if b.approved_at:
+        abort(400, "this session is approved: its sheets are not read again")
+    if s.original_json or s.confirmed_by or s.entered_by_hand:
+        abort(409, "a person has checked or changed this sheet, so it is not read again. Correct it by hand if it is still wrong")
+    if not s.input_path:
+        abort(400, "this sheet has no stored scan to read")
+    pages = load_pages(storage().get(s.input_path), s.input_path)
+    r = engine().evaluate(pages[0], test.answer_key, name=f"{b.id}-{s.page_no}",
+                          marks_correct=test.marks_correct, marks_incorrect=test.marks_incorrect,
+                          marks_unmarked=test.marks_unmarked, roll_optional=bool(test.roll_optional),
+                          choice_marks=test.choice_marks)
+    before = _reading(s)
+    s.status, s.error_reason = ("ok" if r.ok else "error"), r.error_reason
+    s.score, s.needs_review, s.review_reason = r.score, r.needs_review, r.review_reason
+    s.fields_json, s.answers_json = json.dumps(r.fields), json.dumps(r.answers)
+    after = _reading(s)
+    changed = [{"what": "Read again", "from": "", "to": ""}]
+    for part in ("fields", "answers"):
+        for k, v in after[part].items():
+            if v != (before[part].get(k) or ""):
+                changed.append({"what": k, "from": before[part].get(k) or "", "to": v})
+    s.original_json = json.dumps(before)
+    s.changes_json = json.dumps(s.changes + [{"by": g.user.email, "at": iso(now()), "changes": changed}])
+    prefix = f"batches/{b.id}/{s.id}"
+    if r.checked_image_jpeg:
+        s.checked_path = s.checked_path or f"{prefix}/checked.jpg"
+        storage().put(s.checked_path, r.checked_image_jpeg, "image/jpeg")
+        if r.layout:
+            storage().put(f"{prefix}/layout.json", json.dumps({"boxes": r.layout}).encode(), "application/json")
+    db().commit()
     return jsonify(sheet_dict(s, test.answer_key, test.skills_counted))
 
 

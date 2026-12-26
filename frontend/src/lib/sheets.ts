@@ -101,6 +101,16 @@ export function problemsOf(s: Sheet, questionCount: number, answerKey?: Record<s
   }
   for (const reason of (s.review_reason || '').split(';').map(r => r.trim()).filter(Boolean)) {
     if (reason.startsWith('two bubbles filled for')) continue; // listed question by question above
+    const light = /^light mark read for (.+)$/.exec(reason);
+    if (light) {
+      // A light mark is read but worth a look on the paper (the reader since 26 Dec 2026).
+      for (const q of light[1].split(',').map(x => x.trim()).filter(x => /^q\d+$/.test(x))) {
+        const n = qNumber(q);
+        const v = (s.answers?.[q] || '').trim();
+        out.push({ text: `Question ${n}: the mark is light and was read as ${v || 'blank'}. Check it on the paper.`, boxes: [q], short: `q${n}` });
+      }
+      continue;
+    }
     const column = /^two bubbles filled in a column of the (name|roll number|mobile number)$/.exec(reason);
     const digits = /^mobile number has (\d+) digits?, not 10$/.exec(reason);
     if (column) {
