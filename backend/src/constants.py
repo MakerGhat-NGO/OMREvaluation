@@ -62,12 +62,12 @@ MAX_FILLED_FRACTION = 0.3
 # A printed circle that is almost rubbed off reads whiter than an empty circle. Left as it is, the
 # widest gap in its question row falls between it and the other circles, so every other circle,
 # empty ones included, reads as filled (19 Dec 2026: a sheet read as ABCD on seven questions whose
-# E circles were faded). Before a row's threshold is chosen, no circle is taken to be brighter than
-# the row's empty circles by more than this: the brighter of the median circle of the row and the
-# median circle of its block, plus this margin.
-EMPTY_CAP_MARGIN = 15
-# A light mark: one circle at least this much darker than every other circle of its row, while the
-# others lie within half of that of each other. It is read, and the sheet is sent for a check. On
-# the 152 scans checked on 26 Dec 2026, no blank row had a gap over 13, and every clear mark had 32
-# or more; the two light marks on the sheet above had 19 and 25.
+# E circles were faded). So before a row's threshold is chosen, no circle counts as brighter than the
+# row's median circle, which is an empty one. Only when most of a row is filled is the median a filled
+# circle: it is then at least this much darker than the median circle of the block, which is used instead.
+FILLED_MEDIAN_DROP = 25
+# A light mark on a question: one circle at least this much darker than every other circle of its row, while the
+# others (faded ones brought down as above) lie within half of that of each other. It is read, and the
+# sheet is sent for a check. On the 152 scans read on 26 Dec 2026, no blank question row had a gap
+# over 13, and every clear mark had 32 or more; the two light marks on the sheet above had 19 and 25.
 LIGHT_MARK_GAP = 16

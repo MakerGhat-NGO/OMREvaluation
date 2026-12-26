@@ -43,6 +43,28 @@ def test_a_light_mark_is_read_and_called_light(values, letter):
     assert read_row(values) == (letter, True)
 
 
+@pytest.mark.parametrize("values, letter", [
+    ([182, 181, 162, 184, 250], "C"),       # q14 again, with its E circle rubbed off too
+    ([250, 183, 185, 160, 250], "D"),
+])
+def test_a_light_mark_next_to_a_faded_circle_is_read(values, letter):
+    assert read_row(values) == (letter, True)
+
+
+@pytest.mark.parametrize("no_outliers", [True, False])
+@pytest.mark.parametrize("values, block_empty", [
+    ([208, 202, 216, 212, 250], 208),       # uneven light and a faded circle
+    ([190, 188, 187, 250, 250], 188),       # two faded circles
+    ([188, 187, 189, 190, 250], 208),       # a row a little darker than its block
+])
+def test_a_blank_row_with_faded_circles_stays_blank(values, block_empty, no_outliers):
+    assert read_row(values, block_empty, no_outliers=no_outliers) == ("", False)
+
+
+def test_two_filled_circles_next_to_a_faded_one_are_still_two():
+    assert read_row([120, 125, 182, 186, 250]) == ("AB", False)
+
+
 @pytest.mark.parametrize("values", [
     [181, 180, 180, 167, 183],              # the deepest blank row on the sheets checked: 13 below
     [184, 184, 195, 179, 167],              # a dark spot, but the other circles are spread out
@@ -66,3 +88,10 @@ def test_two_or_three_filled_circles_still_read_as_all_of_them():
 
 def test_short_rows_are_left_alone():
     assert cap_faded([120, 250], EMPTY) == [120, 250]
+
+
+def test_a_light_spot_in_a_name_or_number_column_is_not_read():
+    # Handwriting above a mobile number column left blank looked like a light mark (a sheet read on 26 Dec).
+    values = [170, 195, 190, 196, 193, 191, 192, 194, 192, 194]
+    thr = OPS.get_local_threshold(cap_faded(values, 192), PAGE, True, None, False, light_ok=False)
+    assert not OPS.last_light and not [v for v in values if v < thr]

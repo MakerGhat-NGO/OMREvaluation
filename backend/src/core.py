@@ -1,3 +1,4 @@
+import re
 import os
 from collections import defaultdict
 from typing import Any
@@ -13,11 +14,13 @@ from src.utils.image import CLAHE_HELPER, ImageUtils
 
 def cap_faded(strip_vals, block_empty):
     """A row's bubble values with faded circles brought down to the level of its empty circles: no
-    value above the brighter of the row's median and the block's median by more than EMPTY_CAP_MARGIN.
-    Rows of fewer than three bubbles have no median to trust and are left as they are."""
+    value above the row's median, or above the block's when most of the row is filled (see
+    FILLED_MEDIAN_DROP). Rows of fewer than three bubbles have no median to trust and are left alone."""
     if len(strip_vals) < 3:
         return list(strip_vals)
-    cap = max(block_empty, float(np.median(strip_vals))) + constants.EMPTY_CAP_MARGIN
+    cap = float(np.median(strip_vals))
+    if cap <= block_empty - constants.FILLED_MEDIAN_DROP:
+        cap = block_empty
     return [min(v, cap) for v in strip_vals]
 
 
@@ -128,7 +131,7 @@ class ImageInstanceOps:
                     block_strips.append(q_strip_vals)
                     all_q_vals.extend(q_strip_vals)
                 # The thresholds are chosen from the row values with faded circles brought down to
-                # the level of the row's empty circles (see EMPTY_CAP_MARGIN). Each bubble is still
+                # the level of the row's empty circles (see cap_faded). Each bubble is still
                 # compared with its own value below, so a faded circle never reads as filled.
                 block_empty = float(np.median([v for strip in block_strips for v in strip]))
                 q_std_vals = []
@@ -187,6 +190,9 @@ class ImageInstanceOps:
                         no_outliers,
                         f"Mean Intensity Histogram for {key}.{field_block_bubbles[0].field_label}.{block_q_strip_no}",
                         config.outputs.show_image_level >= 6,
+                        # Only a question: in the name and number grids the handwriting in the boxes
+                        # above can look like one light mark in a column the student left blank.
+                        light_ok=re.fullmatch(r"q\d+", field_block_bubbles[0].field_label) is not None,
                     )
                     # print(field_block_bubbles[0].field_label,key,block_q_strip_no, "THR: ",
                     #   round(per_q_strip_threshold,2))
@@ -514,7 +520,7 @@ class ImageInstanceOps:
         return global_thr, j_low, j_high
 
     def get_local_threshold(
-        self, q_vals, global_thr, no_outliers, plot_title=None, plot_show=True
+        self, q_vals, global_thr, no_outliers, plot_title=None, plot_show=True, light_ok=True
     ):
         """
         TODO: Update this documentation too-
@@ -590,7 +596,7 @@ class ImageInstanceOps:
                 # A light mark: one circle well below all the others, which sit close together
                 # (see LIGHT_MARK_GAP). The page's threshold is for dark marks and would miss it.
                 light_gap = q_vals[1] - q_vals[0]
-                if light_gap >= constants.LIGHT_MARK_GAP and q_vals[-1] - q_vals[1] <= light_gap / 2:
+                if light_ok and light_gap >= constants.LIGHT_MARK_GAP and q_vals[-1] - q_vals[1] <= light_gap / 2:
                     self.last_light = True
                     thr1 = q_vals[0] + light_gap / 2
                 elif no_outliers:

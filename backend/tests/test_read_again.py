@@ -64,13 +64,14 @@ def test_a_checked_or_corrected_sheet_is_left_as_it_is(app, client):
         assert client.get(f"/api/batches/{b['id']}/sheets", headers=ADMIN).json == before
 
 
-def test_an_approved_session_is_left_as_it_is(app, client):
+@pytest.mark.parametrize("stamp", ["submitted_at", "approved_at"])
+def test_a_submitted_or_approved_session_is_left_as_it_is(app, client, stamp):
     b = make_batch(client, make_test(client)["id"])
     sheet = upload(client, b["id"], "filled_sheet.jpg")[0]
     misread(app, sheet["id"], q2="ABCD")
     with app.app_context():
         from datetime import datetime, timezone
-        db().get(Batch, b["id"]).approved_at = datetime.now(timezone.utc)
+        setattr(db().get(Batch, b["id"]), stamp, datetime.now(timezone.utc))
         db().commit()
     assert read_again(client, sheet).status_code == 400
     with app.app_context():

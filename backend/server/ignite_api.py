@@ -285,13 +285,15 @@ def read_sheet_again(sheet_id):
     """Reads one sheet again from its stored scan, with the reader as it is now: for a sheet the
     reader got wrong before it was improved (26 Dec 2026: faded circles and light marks). Only a
     reading nobody has touched is replaced: a sheet a person checked, corrected or typed in, and every
-    sheet of an approved session, keep what they have. The old reading is kept as the first reading,
+    sheet of a submitted or approved session, keep what they have. The old reading is kept as the first reading,
     so "put the first reading back" undoes this."""
     s = db().get(Sheet, sheet_id) or abort(404)
     b = s.batch
     test = b.test
     if b.approved_at:
         abort(400, "this session is approved: its sheets are not read again")
+    if b.submitted_at:
+        abort(400, "this session was submitted, so its sheets were checked. Send it back first to read one again")
     if s.original_json or s.confirmed_by or s.entered_by_hand:
         abort(409, "a person has checked or changed this sheet, so it is not read again. Correct it by hand if it is still wrong")
     if not s.input_path:
